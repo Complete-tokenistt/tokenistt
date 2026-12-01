@@ -52,6 +52,7 @@ import { managementRouter }                        from './routes/management.js'
 import { logsRouter }                              from './routes/logs.js';
 import { ingestRouter }                            from './routes/ingest.js';
 import { syncRouter }                              from './routes/sync.js';
+import { nativeRouter }                            from './routes/native.js';
 import { buildOpenApi }                            from './openapi.js';
 import { ingestWebhook, startConnectorScheduler, stopConnectorScheduler } from './services/connectorService.js';
 import { ConnectorError }                          from './connectors/registry.js';
@@ -153,6 +154,7 @@ app.get('/v1/openapi.json', (_req: Request, res: Response) => { res.json(buildOp
 app.use('/v1', logsRouter);
 app.use('/v1', ingestRouter); // usage events from SDKs / the CLI, authenticated by virtual key
 app.use('/v1', syncRouter); // repository summaries from the CLI, authenticated by virtual key
+app.use('/v1', nativeRouter); // metered passthrough: Anthropic-native /v1/messages and /v1/embeddings
 app.use('/v1/admin', managementRouter); // RBAC management API (falls through for legacy routes)
 app.use('/v1/admin', adminRouter);
 app.use('/v1/providers', providersRouter);
