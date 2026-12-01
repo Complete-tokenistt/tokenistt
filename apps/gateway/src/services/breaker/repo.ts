@@ -113,6 +113,14 @@ export async function getTrip(orgId: string, publicId: string): Promise<(TripRow
   return { ...rows[0], session: session.rows[0] ?? null };
 }
 
+/** Undoes a decision whose effect on the run state could not be applied. */
+export async function reopenTrip(orgId: string, publicId: string): Promise<void> {
+  await getPool().query(
+    `UPDATE breaker_trips SET status = 'open', decided_by = NULL, decided_at = NULL
+      WHERE organization_id = $1 AND public_id::text = $2 AND status IN ('resumed','killed')`,
+    [orgId, publicId]);
+}
+
 /** Only an unexpired open trip can be decided. */
 export async function decideTrip(orgId: string, publicId: string, status: 'resumed' | 'killed', actor: string): Promise<TripRow | null> {
   if (!UUID.test(publicId)) return null;
