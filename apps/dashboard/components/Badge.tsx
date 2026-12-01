@@ -1,4 +1,8 @@
 const DASH_TONE: Record<string, string> = {
+  open: "var(--red)",
+  killed: "var(--red)",
+  flagged: "var(--amber)",
+  resumed: "var(--green)",
   critical: "var(--red)",
   "over-billed": "var(--red)",
   high: "var(--red)",

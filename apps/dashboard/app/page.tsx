@@ -12,6 +12,14 @@ export default function OverviewPage() {
   const [costCenters, setCostCenters] = useState<any[]>([]);
   const [shadowAi, setShadowAi] = useState<any[]>([]);
   const [budgets, setBudgets] = useState<any[]>([]);
+  const [stoppedRuns, setStoppedRuns] = useState(0);
+
+  useEffect(() => {
+    fetch("/api/gateway/breaker/trips?status=open")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rows) => setStoppedRuns(Array.isArray(rows) ? rows.length : 0))
+      .catch(() => {}); // no banner when the gateway cannot be reached
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -85,6 +93,17 @@ export default function OverviewPage() {
 
   return (
     <div>
+      {stoppedRuns > 0 && (
+        <div className="dash-section">
+          <div className="dash-alert-banner" style={{ background: "oklch(0.577 0.245 27 / 0.10)", borderColor: "oklch(0.577 0.245 27 / 0.35)" }}>
+            <span style={{ color: "var(--red)" }}>
+              {stoppedRuns} agent {stoppedRuns === 1 ? "run is" : "runs are"} stopped and waiting for a decision.
+            </span>
+            <Link href="/runs" className="btn">Review runs →</Link>
+          </div>
+        </div>
+      )}
+
       {budgetTone && (
         <div className="dash-section">
           <div
