@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0015_circuit_breaker.sql
+-- 0016_circuit_breaker.sql
 -- Runaway-run breaker: per-organization settings and the trips it records. No prompts or tool
 -- arguments are stored here, only hashes, tool names and counts. Safe to re-run.
 -- =============================================================================
