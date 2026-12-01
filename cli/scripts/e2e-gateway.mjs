@@ -172,11 +172,33 @@ async function main() {
   r = cli(['sync', '--enable', '--json'], { cwd: repo, config: cfgA, env: { TOKENISTT_API_KEY: key } });
   check('sync --enable sends the repository summary', r.code === 0, `${r.code} ${r.err || r.out}`);
 
+  console.log('\nRunaway breaker');
+  r = cli(['breaker', 'mode', 'enforce', '--yes', '--json'], { config: cfgA });
+  check('breaker mode can be switched to enforce', r.code === 0 && r.json?.mode === 'enforce', r.err || r.out);
+  const stuck = await chat(key, {
+    model: 'mock:echo',
+    messages: [{ role: 'user', content: 'fix' }, ...[1, 2, 3, 4, 5].flatMap((i) => [
+      { role: 'assistant', content: null, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'run', arguments: '{"c":"npm test"}' } }] },
+      { role: 'tool', content: 'fail', tool_call_id: `c${i}` },
+    ])],
+  });
+  check('the gateway stops a looping run', stuck.status === 403 && stuck.json?.error?.code === 'circuit_open', `${stuck.status} ${JSON.stringify(stuck.json)}`);
+  await sleep(1000);
+  r = cli(['breaker', 'list', '--status', 'open', '--json'], { config: cfgA });
+  const tripId = r.json?.[0]?.id;
+  check('breaker list shows the stopped run', r.code === 0 && r.json?.length === 1 && r.json[0].rule === 'tool_loop', r.err || r.out);
+  r = cli(['doctor', '--json'], { config: cfgA, env: { TOKENISTT_API_KEY: key } });
+  check('doctor reports the breaker mode', /mode enforce/.test(r.out), r.err || r.out);
+  r = cli(['breaker', 'resume', tripId ?? 'missing', '--json'], { config: cfgA });
+  check('breaker resume releases the run', r.code === 0 && r.json?.status === 'resumed', r.err || r.out);
+
   console.log('\nTenant isolation');
   r = cli(['login', '--token-stdin'], { stdin: `${jwt(b.id)}\n`, config: cfgB });
   check('second organization can log in', r.code === 0, r.err || r.out);
   r = cli(['usage', '--json', '--days', '1'], { config: cfgB });
   check('second organization sees none of the first one’s usage', r.code === 0 && (r.json?.rows ?? []).length === 0, r.err || JSON.stringify(r.json?.rows));
+  r = cli(['breaker', 'list', '--json'], { config: cfgB });
+  check('second organization sees none of the first one’s stopped runs', r.code === 0 && r.json?.length === 0, r.err || r.out);
   r = cli(['policy', '--json'], { config: cfgB });
   check('second organization sees none of the first one’s policies', r.code === 0 && (r.json?.policies ?? []).length === 0, r.err || r.out);
 }
