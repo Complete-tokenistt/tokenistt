@@ -24,6 +24,9 @@
   ],
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "demo": "node scripts/demo/up.mjs",
+    "demo:agent": "node scripts/demo-runaway.mjs",
+    "demo:claude": "node scripts/demo/claude.mjs",
     "build": "npm run build -w packages/sdk-ts && npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
