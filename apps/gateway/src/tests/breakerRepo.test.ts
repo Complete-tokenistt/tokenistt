@@ -47,11 +47,32 @@ describe('breaker repository and trip side effects', { skip: !hasDb && 'DATABASE
     const again = await saveSettings(orgA, { mode: 'enforce' }, 'tester');
     assert.equal(again.thresholds.velocity, 10);
     assert.equal((await getSettings(orgA)).mode, 'enforce');
-    assert.equal((await getSettings(orgB)).thresholds.velocity, 60);
+    assert.equal((await getSettings(orgB)).thresholds.velocity, 90);
+  });
+
+  it('turns a flagged row into an open one that can be decided when the run is then stopped', async () => {
+    const flagged = trip(orgA, { mode: 'alert_only' });
+    await insertTrip(flagged);
+    const stopped = { ...flagged, publicId: randomUUID(), mode: 'enforce' as const, reason: 'now stopped' };
+    assert.equal(await insertTrip(stopped), true, 'the stop must be announced');
+    const row = await getTrip(orgA, stopped.publicId);
+    assert.equal(row?.status, 'open', 'the id in the 403 must exist and be open');
+    assert.equal(row?.reason, 'now stopped');
+    assert.equal(row?.hit_count, 1);
+    assert.equal((await decideTrip(orgA, stopped.publicId, 'resumed', 'x'))?.status, 'resumed');
+  });
+
+  it('adopts the new id when a run is stopped again after its marker was lost', async () => {
+    const first = trip(orgA);
+    await insertTrip(first);
+    const again = { ...first, publicId: randomUUID() };
+    assert.equal(await insertTrip(again), true);
+    assert.equal((await getTrip(orgA, again.publicId))?.status, 'open');
+    assert.equal(await getTrip(orgA, first.publicId), null);
   });
 
   it('keeps one live row per run and rule and counts repeat hits', async () => {
-    const t = trip(orgA);
+    const t = trip(orgA, { mode: 'alert_only' });
     assert.equal(await insertTrip(t), true);
     assert.equal(await insertTrip({ ...t, publicId: randomUUID() }), false);
     assert.equal((await getTrip(orgA, t.publicId))?.hit_count, 2);
@@ -113,17 +134,17 @@ describe('breaker repository and trip side effects', { skip: !hasDb && 'DATABASE
 
   it('records an audit decision and one alert for a new trip only', async () => {
     const org = orgB;
-    const t = trip(org);
+    const t = trip(org, { mode: 'alert_only' });
     dbTripSink.opened(t);
     await until(async () => (await getPool().query('SELECT 1 FROM budget_alerts WHERE organization_id = $1', [org])).rowCount);
     dbTripSink.opened({ ...t, publicId: randomUUID() });
     await new Promise((r) => setTimeout(r, 400));
     const alerts = (await getPool().query('SELECT severity FROM budget_alerts WHERE organization_id = $1', [org])).rows;
-    assert.deepEqual(alerts.map((a) => a.severity), ['critical']);
+    assert.deepEqual(alerts.map((a) => a.severity), ['warn']);
     const decisions = await until(async () => {
       const r = (await getPool().query(`SELECT decision FROM policy_audit_log WHERE organization_id = $1 AND kind = 'breaker'`, [org])).rows;
       return r.length ? r : null;
     });
-    assert.deepEqual(decisions.map((d) => d.decision), ['trip']);
+    assert.deepEqual(decisions.map((d) => d.decision), ['would_trip']);
   });
 });

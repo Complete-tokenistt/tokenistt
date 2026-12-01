@@ -136,11 +136,15 @@ An agent could dodge run limits by changing its run ID, so velocity and token-bu
 |---|---|---|---|
 | `tool_loop` | The same tool call **with the same result** repeats in consecutive turns of the request history | warn 3, trip 5 | check, from the request body |
 | `repeat_request` | Identical request fingerprint | 8 in 60 s | check |
-| `velocity` | Requests per run | 60 in 60 s | check |
+| `velocity` | Requests per run | 90 in 60 s | check |
 | `token_burn` | Fresh input + output tokens (cache reads excluded) | 2,000,000 in 5 min | observe |
 | `run_cost` | Total priced cost of the run | $5 | observe |
-| `run_length` | Total requests in the run | 300 | check |
+| `run_length` | Total requests in the run | 2000 | check |
 | `error_storm` | Consecutive failed upstream calls | 6 | observe |
+
+**Changed after the branch review (2026-12-01):** velocity went from 60 to 90 and run length from 300 to 2000, because
+parallel subagents and day-long sessions share one run. Unnamed traffic gets no run-scope volume or error limits.
+Client retries are not repeats, and temporary provider errors are not counted as errors.
 
 All thresholds are **guesses until calibrated** against real sessions in `alert_only`. A threshold of `null` turns a rule off. Each key also has the existing rate limit (100/min by default), which may act first.
 
