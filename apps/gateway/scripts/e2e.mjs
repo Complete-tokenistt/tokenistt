@@ -311,6 +311,18 @@ async function main() {
   const soft = await asRun('loop-soft', { messages: stuckHistory });
   await soft.text();
   check('alert_only never blocks and says what it would have done', soft.status === 200 && soft.headers.get('x-tokenistt-breaker') === 'would_trip; rule=tool_loop', `${soft.status} ${soft.headers.get('x-tokenistt-breaker')}`);
+  // switching to enforce while a run is only flagged must leave a trip that can be resumed
+  await admin('PATCH', '/breaker/settings', { mode: 'enforce' });
+  const hard = await asRun('loop-soft', { messages: stuckHistory });
+  const hardJson = await hard.json().catch(() => null);
+  await sleep(800);
+  const waiting = (await admin('GET', '/breaker/trips?status=open')).json ?? [];
+  check('after alert_only → enforce, the id in the 403 is an open trip',
+    hard.status === 403 && waiting.some(t => t.id === hardJson?.error?.trip_id), `${hard.status} ${hardJson?.error?.trip_id} ${JSON.stringify(waiting.map(t => t.id))}`);
+  const freed = await admin('POST', `/breaker/trips/${hardJson?.error?.trip_id}/resume`);
+  const after = await asRun('loop-soft', { messages: stuckHistory });
+  await after.text();
+  check('and resuming it releases the run', freed.status === 200 && after.status === 200, `${freed.status} ${after.status}`);
   await pool.query(`UPDATE breaker_settings SET mode = 'off' WHERE organization_id = $1`, [orgId]);
   await sleep(6000);
 

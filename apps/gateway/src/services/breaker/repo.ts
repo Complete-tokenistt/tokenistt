@@ -67,7 +67,11 @@ export async function saveSettings(orgId: string, patch: Partial<Settings>, acto
   return getSettings(orgId);
 }
 
-/** Returns false when a live trip for this run and rule already exists; its hit count goes up instead. */
+/**
+ * Records a trip and says whether it is news. A repeat flag only raises the hit count. A stop is always news:
+ * the caller has just claimed the run's marker, so any live row for this run and rule is out of date (a flag
+ * from alert_only, or a stop whose marker was lost). It takes the new id, so the id in the 403 can be resumed.
+ */
 export async function insertTrip(t: NewTrip): Promise<boolean> {
   const pool = getPool();
   await pool.query(
@@ -79,8 +83,19 @@ export async function insertTrip(t: NewTrip): Promise<boolean> {
     `INSERT INTO breaker_trips (public_id, organization_id, virtual_key_id, run_id, rule, scope, mode, status, reason, evidence, snapshot, expires_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      ON CONFLICT (organization_id, virtual_key_id, run_id, rule, scope) WHERE status IN ('flagged','open','killed')
-     DO UPDATE SET hit_count = breaker_trips.hit_count + 1
-     RETURNING (xmax = 0) AS inserted`,
+     DO UPDATE SET
+       hit_count  = CASE WHEN EXCLUDED.status = 'open' THEN 1 ELSE breaker_trips.hit_count + 1 END,
+       public_id  = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.public_id ELSE breaker_trips.public_id END,
+       status     = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.status ELSE breaker_trips.status END,
+       mode       = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.mode ELSE breaker_trips.mode END,
+       reason     = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.reason ELSE breaker_trips.reason END,
+       evidence   = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.evidence ELSE breaker_trips.evidence END,
+       snapshot   = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.snapshot ELSE breaker_trips.snapshot END,
+       expires_at = CASE WHEN EXCLUDED.status = 'open' THEN EXCLUDED.expires_at ELSE breaker_trips.expires_at END,
+       tripped_at = CASE WHEN EXCLUDED.status = 'open' THEN now() ELSE breaker_trips.tripped_at END,
+       decided_by = CASE WHEN EXCLUDED.status = 'open' THEN NULL ELSE breaker_trips.decided_by END,
+       decided_at = CASE WHEN EXCLUDED.status = 'open' THEN NULL ELSE breaker_trips.decided_at END
+     RETURNING (xmax = 0 OR public_id::text = $1::text) AS inserted`,
     [t.publicId, t.organizationId, t.virtualKeyId, t.runId, t.rule, t.scope, t.mode,
      t.mode === 'enforce' ? 'open' : 'flagged', t.reason, JSON.stringify(t.evidence), JSON.stringify(t.snapshot), t.expiresAt]);
   return rows[0]?.inserted === true;

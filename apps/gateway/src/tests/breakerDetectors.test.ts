@@ -29,7 +29,7 @@ describe('breaker defaults', () => {
     assert.equal(DEFAULT_SETTINGS.mode, 'alert_only');
     assert.equal(DEFAULT_SETTINGS.cooldownSeconds, 900);
     assert.deepEqual(DEFAULT_SETTINGS.thresholds, {
-      tool_loop: 5, tool_loop_warn: 3, repeat_request: 8, velocity: 60, token_burn: 2_000_000, run_cost: 5, run_length: 300, error_storm: 6,
+      tool_loop: 5, tool_loop_warn: 3, repeat_request: 8, velocity: 90, token_burn: 2_000_000, run_cost: 5, run_length: 2000, error_storm: 6,
     });
   });
 });

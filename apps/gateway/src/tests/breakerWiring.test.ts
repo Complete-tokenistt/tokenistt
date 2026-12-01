@@ -32,6 +32,13 @@ describe('breaker wiring', () => {
     assert.equal(observationFrom(payload({ endpoint: '/v1/chat/completions' }))?.freshTokens, 80);
   });
 
+  it('marks provider rate limits and overload as temporary', () => {
+    for (const code of ['UPSTREAM_429', 'UPSTREAM_529', 'UPSTREAM_502', 'UPSTREAM_503', 'UPSTREAM_504']) {
+      assert.equal(observationFrom(payload({ status: 'error', errorCode: code }))?.transient, true, code);
+    }
+    assert.equal(observationFrom(payload({ status: 'error', errorCode: 'UPSTREAM_400' }))?.transient, false);
+  });
+
   it('carries cost, pricing completeness and failure', () => {
     const o = observationFrom(payload());
     assert.deepEqual([o?.orgId, o?.keyId, o?.runId, o?.costUsd, o?.priced, o?.failed], ['3', '9', 'r1', 0.5, true, false]);

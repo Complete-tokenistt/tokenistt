@@ -272,11 +272,18 @@ Choose the mode on **Agent runs** in the dashboard, or with `tokenistt breaker m
 |---|---|
 | `tool_loop`: same tool call and same result in consecutive turns | 5 |
 | `repeat_request`: identical request within 60 s | 8 |
-| `velocity`: requests per run within 60 s (3x per key) | 60 |
+| `velocity`: requests per run within 60 s (3x per key) | 90 |
 | `token_burn`: fresh tokens within 5 min (3x per key) | 2,000,000 |
 | `run_cost`: priced cost of a run | $5 |
-| `run_length`: requests in a run | 300 |
+| `run_length`: requests in a run | 2000 |
 | `error_storm`: failed upstream calls in a row | 6 |
+
+Requests that name no run share one bucket per key. For them, `run_length`, `run_cost`, `error_storm` and the
+per-run `velocity` and `token_burn` limits are off, so ordinary app traffic is not stopped for adding up; the per-key
+limits and loop and repeat detection still apply, and a stop holds all unnamed traffic on that key. Client retries do
+not count as repeats, and provider rate limits or overload (429, 502, 503, 504, 529) do not count as errors.
+A long agent session can pass $5: raise `run_cost` before enforcing on real work. An agent that waits by polling and
+getting the same answer 5 times looks like a loop.
 
 Change thresholds with `PATCH /v1/admin/breaker/settings` (`null` turns a rule off). A stopped request gets HTTP 403 with
 `code: circuit_open`. An unanswered stop expires after 15 minutes. These limits are starting points: run in

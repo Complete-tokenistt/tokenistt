@@ -216,6 +216,89 @@ describe('breaker engine: resume, kill, cooldown', () => {
   });
 });
 
+describe('breaker engine: healthy traffic is left alone', () => {
+  const unnamed = (b: Breaker, body: unknown) =>
+    b.check({ auth: { organizationId: 1n, virtualKeyId: 7n }, headers: {}, body, requestId: 'req' });
+
+  it('does not apply per-run volume limits to traffic that names no run', async () => {
+    const h = harness({ thresholds: { velocity: 3, run_length: 2, run_cost: 1, error_storm: 2, token_burn: 100 } });
+    for (let i = 0; i < 8; i++) assert.equal((await unnamed(h.breaker, fresh())).action, 'allow', `request ${i}`);
+    for (let i = 0; i < 4; i++) await h.breaker.observe(obs({ runId: 'key-7', failed: true, costUsd: 2, freshTokens: 40 }));
+    assert.equal((await unnamed(h.breaker, fresh())).action, 'allow');
+    assert.equal(h.opened.length, 0);
+    assert.equal(blocked(await unnamed(h.breaker, fresh())).rule, 'velocity', 'the per-key limit still applies (3 x 3)');
+    assert.equal(h.opened[0].scope, 'key');
+  });
+
+  it('still catches a tool loop in traffic that names no run', async () => {
+    const h = harness();
+    assert.equal((await unnamed(h.breaker, loop(5))).action, 'block');
+  });
+
+  it('does not count a client retry as a repeated request', async () => {
+    const h = harness();
+    const body = ask('same');
+    const retry = () => h.breaker.check({ auth: { organizationId: 1n, virtualKeyId: 7n }, headers: { 'x-tokenistt-run': 'r1', 'x-stainless-retry-count': '2' }, body, requestId: 'req' });
+    for (let i = 0; i < 12; i++) assert.equal((await retry()).action, 'allow');
+  });
+
+  it('neither counts nor resets the error streak on a temporary provider error', async () => {
+    const a = harness();
+    for (let i = 0; i < 12; i++) await a.breaker.observe(obs({ failed: true, transient: true }));
+    assert.equal((await check(a.breaker, fresh())).action, 'allow');
+    const b = harness();
+    for (let i = 0; i < 5; i++) await b.breaker.observe(obs({ failed: true }));
+    await b.breaker.observe(obs({ failed: true, transient: true }));
+    await b.breaker.observe(obs({ failed: true }));
+    assert.equal((await check(b.breaker, fresh())).action, 'block');
+  });
+});
+
+describe('breaker engine: slow dependencies', () => {
+  const sink = { opened: () => {}, hit: () => {} };
+
+  it('asks for settings once while they hang, and not again until the cache expires', async () => {
+    let loads = 0;
+    const b = createBreaker({ store: () => new MemoryRunStore(), sink, loadSettings: () => { loads++; return new Promise<Settings>(() => {}); } });
+    await Promise.all(Array.from({ length: 10 }, (_, i) => check(b, fresh(), `s${i}`)));
+    const t = Date.now();
+    await check(b, fresh(), 'later');
+    assert.equal(loads, 1);
+    assert.ok(Date.now() - t < 100, 'a later request must not wait again');
+  });
+
+  it('gives up on a slow store after one overall deadline', async () => {
+    const inner = new MemoryRunStore();
+    const store = new Proxy(inner, {
+      get: (target, name) => async (...args: unknown[]) => {
+        await new Promise((r) => setTimeout(r, 200));
+        return (target as any)[name](...args);
+      },
+    }) as RunStore;
+    const b = createBreaker({ store: () => store, sink, loadSettings: async () => ({ ...DEFAULT_SETTINGS, mode: 'enforce' }) });
+    const t = Date.now();
+    assert.equal((await check(b, fresh())).action, 'allow');
+    assert.ok(Date.now() - t < 450, `took ${Date.now() - t} ms`);
+  });
+
+  it('leaves no block behind when claiming the marker times out after it was written', async () => {
+    const inner = new MemoryRunStore();
+    let failOnce = true;
+    const store = new Proxy(inner, {
+      get: (target, name) => async (...args: unknown[]) => {
+        const out = await (target as any)[name](...args);
+        if (name === 'setIfAbsent' && failOnce) { failOnce = false; throw new Error('Redis timed out'); }
+        return out;
+      },
+    }) as RunStore;
+    const opened: NewTrip[] = [];
+    const b = createBreaker({ store: () => store, sink: { opened: (t) => opened.push(t), hit: () => {} }, loadSettings: async () => ({ ...DEFAULT_SETTINGS, mode: 'enforce' }) });
+    assert.equal((await check(b, loop(5))).action, 'allow');
+    assert.equal(opened.length, 0);
+    assert.equal((await check(b, fresh())).action, 'allow', 'a block with no record could never be resumed');
+  });
+});
+
 describe('breaker engine: fails open', () => {
   const broken = new Proxy({}, { get: () => async () => { throw new Error('store down'); } }) as RunStore;
   const sink = { opened: () => {}, hit: () => {} };

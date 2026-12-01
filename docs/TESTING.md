@@ -33,10 +33,10 @@ Results on 2026-12-01 (Windows 11, Node 24). CI runs Node 20 and has not run on 
 
 | Suite | Result |
 |---|---|
-| Gateway | 393 passed, 0 failed |
+| Gateway | 403 passed, 0 failed |
 | CLI | 482 passed, 0 failed, 3 skipped |
 | Middleware, shadow AI scanner | 29 and 7 passed |
-| Gateway end-to-end | 53/53 |
+| Gateway end-to-end | 55/55 |
 | CLI end-to-end | 26/26 |
 
 ### Breaker tests only
@@ -44,7 +44,7 @@ Results on 2026-12-01 (Windows 11, Node 24). CI runs Node 20 and has not run on 
 Run from `apps/gateway`, with the variables above:
 
 ```bash
-npx tsx --test --test-force-exit src/tests/breaker*.test.ts # 75 tests, 0 skipped when both variables are set
+npx tsx --test --test-force-exit src/tests/breaker*.test.ts # 85 tests, 0 skipped when both variables are set
 ```
 
 | File | Covers | Needs |

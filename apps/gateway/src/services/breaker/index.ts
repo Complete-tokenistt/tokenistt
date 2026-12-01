@@ -33,6 +33,8 @@ export function blockBody(b: Blocked, flavor: 'openai' | 'anthropic'): object {
   return flavor === 'anthropic' ? { type: 'error', error } : { error };
 }
 
+const TEMPORARY = new Set(['UPSTREAM_429', 'UPSTREAM_502', 'UPSTREAM_503', 'UPSTREAM_504', 'UPSTREAM_529']);
+
 /** What a ledger row says about its run. Rows the gateway answered itself say nothing about the agent. */
 export function observationFrom(p: TransactionPayload): Observation | null {
   const run = p.auth.breakerRunId;
@@ -48,5 +50,6 @@ export function observationFrom(p: TransactionPayload): Observation | null {
     costUsd: p.costUsd,
     priced: costStatus !== 'COST_UNAVAILABLE',
     failed: p.status !== 'success',
+    transient: TEMPORARY.has(p.errorCode ?? ''),
   };
 }
