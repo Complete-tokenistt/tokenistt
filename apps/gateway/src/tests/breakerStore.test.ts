@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { Redis } from 'ioredis';
 import { MemoryRunStore, RedisRunStore, type RunStore } from '../services/breaker/store.js';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 function suite(name: string, make: () => { store: RunStore; pass: (ms: number) => Promise<void> }, skip: boolean) {
   describe(`RunStore: ${name}`, { skip }, () => {
