@@ -10,7 +10,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { getPool } from '../db/pool.js';
 
-export type DecisionKind = 'policy' | 'budget' | 'routing';
+export type DecisionKind = 'policy' | 'budget' | 'routing' | 'breaker';
 
 export interface DecisionEntry {
   organizationId?: bigint | string | null;
