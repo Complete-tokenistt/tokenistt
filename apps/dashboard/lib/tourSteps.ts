@@ -49,7 +49,7 @@ export function buildTourSteps(): TourStep[] {
   steps.push({
     target: '[data-tour="tour-plancard"]',
     title: "You're set",
-    body: "Governance, providers, cost centers, reconciliation, shadow AI, team, benchmark, and settings are live and DB-backed. The rest run on local preview data until wired up.",
+    body: "Send a request through your gateway and it shows up here. You can retake this tour any time from this card.",
   });
 
   return steps;
