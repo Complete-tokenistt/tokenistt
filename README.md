@@ -16,7 +16,7 @@ approvals, cost-aware routing and an audit trail. **Self-hosted. Open source (Ap
 ![Postgres](https://img.shields.io/badge/Postgres-16-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/docker%20compose-ready-2496ED?logo=docker&logoColor=white)
 
-[Quick start](#-quick-start) · **[User guide](docs/GUIDE.md)** · [SDKs](#-sdks) · [Editors & agents](#-editors--ai-agents) · [Features](#-what-it-does) · [Architecture](#-architecture) · [Known gaps](#-known-gaps)
+[Quick start](#-quick-start) · **[User guide](docs/GUIDE.md)** · [SDKs](#-sdks) · [Editors & agents](#-editors--ai-agents) · [Features](#-what-it-does) · [Runaway breaker](#-runaway-agent-breaker) · [Testing](docs/TESTING.md) · [Architecture](#-architecture) · [Known gaps](#-known-gaps)
 
 </div>
 
@@ -201,7 +201,7 @@ Then run **Tokenistt: Set API Key**. (Not on the Marketplace yet — install the
 
 [`cli/`](cli/README.md) is the `tokenistt` command. It does two things:
 
-- **Talks to your gateway** — `usage`, `cost`, `models`, `providers`, `policy` (with a dry-run `test`), `optimize`, plus `login`, `connect` and `doctor`. Same data as the dashboard.
+- **Talks to your gateway** — `usage`, `cost`, `models`, `providers`, `policy` (with a dry-run `test`), `optimize`, plus `login`, `connect`, `doctor` and `breaker` (see, resume or kill stopped agent runs; `breaker watch` is a live feed). Same data as the dashboard.
 - **Runs locally, with no gateway or network** — a codebase knowledge graph (`map`, `graph --open`), coding-agent session recording (`agents connect claude-code`), project memory, task context for agents (`context`, `context inject`), change impact (`impact`, `changes`), search, and a local MCP server (`mcp`). Everything is stored in `.tokenistt/` inside the repository.
 
 Optionally, `tokenistt sync --enable` sends summaries (never source code, prompts or absolute paths) to your own gateway; `--dry-run` shows exactly what would go.
@@ -236,6 +236,44 @@ Needs Node.js 22.13+. To analyse any other project: install once with `npm link 
 | 🧱 **Reliability** | Event writes never block the request. If Postgres is down, events queue to disk and replay on recovery. Enforcement fails open on internal errors. |
 
 **Providers:** OpenAI · Anthropic · Azure OpenAI · AWS Bedrock · Groq · Together AI · Google Gemini · Ollama · and an offline `mock:` provider.
+
+---
+
+## ⛔ Runaway agent breaker
+
+Coding agents call models in a loop. When one gets stuck, it keeps spending until somebody notices. The breaker watches
+each agent **run** at the gateway and, in `enforce` mode, stops only the one that has gone wrong.
+
+- **Loop detection without a model:** a request carries its own history. The same tool call returning the same result 5
+  times in a row is a loop. A changing result resets the count.
+- **Other limits:** repeated identical requests, request rate, token burn, run cost, run length and consecutive errors.
+- **A person decides:** the stopped run gets HTTP 403 (`circuit_open`). **Resume** or **Kill** it on the dashboard's
+  **Agent runs** page or with `tokenistt breaker`. Trips raise an alert and are audited.
+- **Safe by default:** the mode is `alert_only` until you change it, and a Redis, database or breaker fault lets requests
+  through. It stores hashes, tool names and counts, never prompts or tool arguments.
+
+```mermaid
+flowchart LR
+    A[Agent request] --> P[Auth → policy → budget] --> C{Breaker check}
+    C -->|stopped run| X[403 circuit_open]
+    C -->|ok| U[Provider] --> L[Ledger] --> O[Count tokens, cost, errors]
+    O --> S[(Run state)] --> C
+    C -->|trip| T[Dashboard · CLI · alerts · audit] -->|resume / kill| S
+```
+
+**Try it without a paid key** (Docker running; `npm install && npm run build` done once):
+
+```bash
+npm run demo -- --reset      # terminal 1: whole stack on :3100 / :3101 with synthetic data and a fake model
+npm run demo:agent           # terminal 2: two simulated agents share a key; only the stuck one is stopped
+npm run demo:claude          # optional: real Claude Code, fake model
+```
+
+Then open <http://localhost:3101/runs>. To use it on your own gateway, choose a mode on that page or run
+`tokenistt breaker mode alert_only|enforce`. Thresholds are in the [user guide](docs/GUIDE.md#runaway-agent-breaker).
+
+It is a guardrail on model traffic, not a security boundary. See [known gaps](#-known-gaps),
+[how to test it](docs/TESTING.md) and the [demo runbook](docs/DEMO.md).
 
 ---
 
@@ -400,7 +438,12 @@ npm run dev:deps && npm run migrate        # Postgres :5433 + Redis :6380, schem
 npm run typecheck && npm run build
 npm test                                   # unit + integration (needs DATABASE_URL)
 npm run test:e2e -w apps/gateway           # boots the gateway, drives the full pipeline and both SDKs over HTTP
+npm run test:e2e -w cli                    # drives the real CLI against a real gateway (Node 22.13+)
 ```
+
+`npm test` and the end-to-end suites need `DATABASE_URL` and `REDIS_URL` set (see below); without them the database
+tests are skipped. **[docs/TESTING.md](docs/TESTING.md)** covers expected results, the breaker's tests, a step-by-step
+manual check and known intermittent failures.
 
 Run the services from source:
 

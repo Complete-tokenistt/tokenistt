@@ -440,6 +440,7 @@ endpoint). Dashboard tokens expire; `tokenistt auth status` shows when, and `doc
 | `tokenistt models` | The catalog. `--refresh` saves prices here for session cost estimates |
 | `tokenistt providers` | Provider keys, write-only. `add` (key on stdin), `remove` |
 | `tokenistt policy` | Policies. `test` is a dry run that exits 5 if a request would be stopped. `apply <file>` creates from YAML |
+| `tokenistt breaker` | Agent runs your gateway stopped for looping or running away. `status`, `list --status open`, `resume <id>`, `kill <id>`, `mode off\|alert_only\|enforce`, `watch` (live feed). `kill` and `mode` ask first; `--yes` skips. Needs management credentials and a gateway that has the [breaker](https://github.com/Complete-tokenistt/tokenistt#-runaway-agent-breaker) |
 | `tokenistt optimize` | Rules-based suggestions from real usage, with evidence and trade-offs. It never changes anything |
 | `tokenistt login` | Authenticate and store credentials (see above) |
 | `tokenistt logout` | Remove stored credentials (environment variables are untouched and reported) |
