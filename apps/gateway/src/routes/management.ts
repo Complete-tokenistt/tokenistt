@@ -12,6 +12,7 @@ import { logAdminAction } from '../services/auditLogger.js';
 import { generateVirtualKey } from '../services/keyManager.js';
 import { addProviderKey } from '../services/byok.js';
 import { decideApproval, listApprovals, type ApprovalStatus } from '../services/approvals.js';
+import { registerBreakerRoutes } from './breaker.js';
 import { clearRoutingCache, ruleMatches, rankTargets, type RoutingRule } from '../services/routingEngine.js';
 import { resolvePricing, calculateCost, getAvailableModels } from '../services/pricing.js';
 import { estimateRequestTokens } from '../providers/base.js';
@@ -396,6 +397,17 @@ for (const [path, decision] of [['approve', 'approved'], ['deny', 'denied']] as 
     return row;
   }));
 }
+
+// ── Runaway breaker ──────────────────────────────────────────────────────────
+
+registerBreakerRoutes(managementRouter, {
+  endpoint,
+  fail: (status, message) => {
+    throw new HttpError(status, message);
+  },
+  audit,
+  limitOf: (req) => limitOf(req),
+});
 
 // ── Workspaces, teams, projects ──────────────────────────────────────────────
 
