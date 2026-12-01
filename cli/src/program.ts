@@ -5,6 +5,7 @@ import { Output, shouldUseColor } from './core/output.js';
 import { createContext, type Context, type GlobalOptions } from './context.js';
 import { registerAgents } from './commands/agents.js';
 import { registerAuth } from './commands/auth.js';
+import { registerBreaker } from './commands/breaker.js';
 import { registerConnect } from './commands/connect.js';
 import { registerGraph } from './commands/graph.js';
 import { registerImpact } from './commands/impact.js';
@@ -52,7 +53,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
         'Groups:',
         '  Understand code   map, graph, search, analyze, impact, changes, context, memory',
         '  Watch agents      agents, sessions, watch, mcp',
-        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync',
+        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync, breaker',
         '',
         'Everything except the gateway group works offline.',
       ].join('\n'),
@@ -82,6 +83,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerSearch(program, getCtx);
   registerSync(program, getCtx);
   registerReports(program, getCtx);
+  registerBreaker(program, getCtx);
   return program;
 }
 
