@@ -19,7 +19,7 @@
 - Cooldown 900 s. Killed runs stay blocked 86,400 s.
 - Never store or log prompts or tool arguments: only hashes, tool name, counts.
 - Run state and trips are scoped by `(organization, virtual key, run)`. Every management query filters by organization.
-- Never `UPDATE` `transactions`. Schema changes only through `0015_circuit_breaker.sql`.
+- Never `UPDATE` `transactions`. Schema changes only through `0016_circuit_breaker.sql`.
 - `observe` and trip recording are fire-and-forget; they never delay a response or a ledger write.
 - Without `DATABASE_URL` the breaker does nothing.
 - No invented model prices. User-facing text never says "FinOps".
@@ -57,7 +57,7 @@ npm run dev:deps && export DATABASE_URL=postgres://tokenistt:tokenistt@localhost
 | `…/breaker/engine.ts` | `createBreaker` |
 | `…/breaker/index.ts` | Production instance and HTTP error bodies |
 | `apps/gateway/src/routes/breaker.ts` | Management endpoints |
-| `packages/db/drizzle/0015_circuit_breaker.sql` | Schema |
+| `packages/db/drizzle/0016_circuit_breaker.sql` | Schema |
 | `apps/dashboard/app/runs/page.tsx` | Agent runs page |
 | `cli/src/commands/breaker.ts` | CLI commands |
 | `scripts/demo-runaway.mjs` | Demo |
@@ -164,7 +164,7 @@ All keys start with `breaker:`. Run-level TTL is 86,400 s.
 
 ### Task 3: Schema, repository and trip side effects
 
-**Files:** Create `0015_circuit_breaker.sql`, `breaker/repo.ts`, `breaker/trips.ts`. Modify `packages/db/drizzle/schema.ts`, `services/auditLogger.ts` (`DecisionKind` gains `'breaker'`). Test `apps/gateway/src/tests/breakerRepo.test.ts` (needs `DATABASE_URL`; follow `managementApi.test.ts` for setup and skipping).
+**Files:** Create `0016_circuit_breaker.sql`, `breaker/repo.ts`, `breaker/trips.ts`. Modify `packages/db/drizzle/schema.ts`, `services/auditLogger.ts` (`DecisionKind` gains `'breaker'`). Test `apps/gateway/src/tests/breakerRepo.test.ts` (needs `DATABASE_URL`; follow `managementApi.test.ts` for setup and skipping).
 
 **Interfaces — Consumes:** Task 1 types, `logDecision`, `notifyAll`, `metrics`. **Produces:**
 

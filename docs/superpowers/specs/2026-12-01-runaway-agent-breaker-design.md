@@ -214,7 +214,7 @@ Wiring:
 - `transactionLogger.ts`: call `observe` once from `logTransaction`, covering normal, streamed and failed calls. Skip rows the gateway refused. `AuthContext` gains an optional `breakerRunId`.
 - `observe` must not delay or break ledger writes.
 
-### 5.2 Database: `0015_circuit_breaker.sql`
+### 5.2 Database: `0016_circuit_breaker.sql`
 - `breaker_settings`: `organization_id` (primary key), `mode`, `thresholds` jsonb, `cooldown_seconds`, `updated_at`, `updated_by`.
 - `breaker_trips`: `public_id`, `organization_id`, `virtual_key_id`, `run_id`, `rule`, `scope` (`run`/`key`), `mode`, `status` (`flagged`/`open`/`resumed`/`killed`/`expired`), `reason`, `evidence` jsonb, `snapshot` jsonb (requests, tokens, cost, cost completeness), `hit_count`, `tripped_at`, `expires_at`, `decided_by`, `decided_at`. Index on `(organization_id, status, tripped_at DESC)`.
 - Widen the `policy_audit_log.kind` check to include `breaker`.

@@ -72,7 +72,7 @@ The original Phase 1 scope (cost tracking, budgets, governance, routing, BYOK on
 | Layer | Choice | Notes |
 |---|---|---|
 | Gateway/proxy | Node.js 20+ + TypeScript, Express 5 | Streaming passthrough; `apps/gateway` (ESM, `tsx` for dev/test, `tsc` build) |
-| Database | PostgreSQL 16, single instance | SQL migrations in `packages/db/drizzle/*.sql` (currently 0000–0015), run via `npm run migrate`. Don't hand-`ALTER TABLE` |
+| Database | PostgreSQL 16, single instance | SQL migrations in `packages/db/drizzle/*.sql` (currently 0000–0016; 0015 arrives with the Anthropic catalog change), run via `npm run migrate`. Don't hand-`ALTER TABLE` |
 | Cache / limits | Redis 7 | Rate limiting, key cache, budget reservation; optional at runtime |
 | Dashboard | Next.js 15 + React 19 | Talks to the gateway through a session-checked proxy (`app/api/gateway/[...path]`) |
 | Auth | Virtual API keys per workspace (customers); JWT sessions (dashboard) | `AUTH_MODE=open` (default locally, no login) or `jwt`. `JWT_SECRET` must match in dashboard and gateway |
