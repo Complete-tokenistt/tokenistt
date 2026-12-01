@@ -123,7 +123,7 @@ flowchart TB
 ### 4.1 What a run is
 Resolved in this order:
 1. `x-tokenistt-run` header.
-2. Claude Code's session identifier, if its requests carry one. **Unverified:** capture a real request on day 1 to find the header or `metadata.user_id` format.
+2. Claude Code's session identifier: the `x-claude-code-session-id` header, else `session_id` in the JSON string `metadata.user_id`. Verified against Claude Code 2.1.330 on 2026-12-01.
 3. Otherwise the virtual key, shown as an "unnamed run".
 
 Stored runs are scoped by organization and virtual key: `(org, key, run)`. A client must never affect another key's run.
@@ -177,7 +177,7 @@ stateDiagram-v2
 Per organization: `off`, `alert_only` (**default**), `enforce`. In `alert_only` the response carries `x-tokenistt-breaker: would_trip; rule=<rule>`.
 
 ### 4.5 Blocked response
-HTTP **403**, not 429. Agent clients commonly retry 429 automatically, which would keep the loop going. Confirm Claude Code's behaviour with the real client on day 1.
+HTTP **403**, not 429. Agent clients commonly retry 429 automatically, which would keep the loop going. Verified with Claude Code 2.1.330 against a local fake upstream: a 403 produced one request, no retry, and the message was shown in the terminal.
 
 ```json
 { "error": { "type": "permission_error", "code": "circuit_open", "trip_id": "…", "rule": "tool_loop",
@@ -251,7 +251,7 @@ The linked session is the newest `agent_sessions` row in the same organization w
 - MCP server: read-only `list_breaker_trips`, through a dashboard endpoint like its other tools. No resume tool, so an agent cannot release itself.
 
 ### 5.7 Connecting a real agent
-Point Claude Code at the gateway with `ANTHROPIC_BASE_URL`, using a virtual key as its API credential, with a real Anthropic key on the gateway. This bills API usage. **Not yet verified end to end**, including `/v1/messages/count_tokens`, which the gateway does not provide. Rate limits and the 10 MB body limit may also need raising. For such sessions the CLI already skips ledger sync, so usage is not counted twice.
+Point Claude Code at the gateway with `ANTHROPIC_BASE_URL`, using a virtual key as its API credential, with a real Anthropic key on the gateway. This bills API usage. **Not yet verified with real model replies.** The request shape is verified (`POST /v1/messages?beta=true`, a `HEAD /api/hello` probe, `system` role entries inside `messages`; a one-turn run did not call `count_tokens`, which the gateway does not provide). Rate limits and the 10 MB body limit may also need raising. For such sessions the CLI already skips ledger sync, so usage is not counted twice.
 
 ## 6. Demo
 
