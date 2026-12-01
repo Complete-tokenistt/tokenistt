@@ -263,6 +263,25 @@ private network. Full reference: [apps/mcp-server/README.md](../apps/mcp-server/
 
 The VS Code extension in `apps/vscode-extension` is separate: it shows your own key's spend and budget in the status bar.
 
+## Runaway agent breaker
+
+An agent run is identified by the `x-tokenistt-run` header, else the Claude Code session id, else the whole API key.
+Choose the mode on **Agent runs** in the dashboard, or with `tokenistt breaker mode off|alert_only|enforce`.
+
+| Rule | Default |
+|---|---|
+| `tool_loop`: same tool call and same result in consecutive turns | 5 |
+| `repeat_request`: identical request within 60 s | 8 |
+| `velocity`: requests per run within 60 s (3x per key) | 60 |
+| `token_burn`: fresh tokens within 5 min (3x per key) | 2,000,000 |
+| `run_cost`: priced cost of a run | $5 |
+| `run_length`: requests in a run | 300 |
+| `error_storm`: failed upstream calls in a row | 6 |
+
+Change thresholds with `PATCH /v1/admin/breaker/settings` (`null` turns a rule off). A stopped request gets HTTP 403 with
+`code: circuit_open`. An unanswered stop expires after 15 minutes. These limits are starting points: run in
+`alert_only` first and see what would have been flagged. Try it: [demo runbook](DEMO.md).
+
 ## 11. Going beyond localhost
 
 Before anyone else can reach it:

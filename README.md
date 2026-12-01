@@ -225,6 +225,7 @@ Needs Node.js 22.13+. To analyse any other project: install once with `npm link 
 | | |
 |---|---|
 | 💸 **Cost visibility** | Every request is priced (input, output, cache, reasoning tokens) from a versioned catalog. Unknown models report `COST_UNAVAILABLE` and `$0.00` — prices are never invented. |
+| ⛔ **Runaway agent breaker** | Spots an agent run that loops (same tool call, same result), floods, burns tokens or keeps failing, and in `enforce` mode stops only that run until someone resumes or kills it. Default is `alert_only`. [Demo runbook](docs/DEMO.md). |
 | 🛡️ **Budgets** | Organization / team / project / key budgets, each measured against *its own* spend. Modes: `alert_only`, `auto_throttle`, `hard_cap`. Deduplicated alerts to Slack/webhook/email. |
 | ⚖️ **Governance** | Policies can `allow`, `block`, `force_model`, or `require_approval`. Held requests create an approval an admin approves or denies; the caller retries and passes. |
 | 🔀 **Routing** | Opt-in rules choose `cheapest`, `fastest`, `policy` or `fallback` targets, with a dry-run simulator. Provider errors fail over; a circuit breaker stops hammering a dead provider. Applies to streamed requests too. |
@@ -385,7 +386,7 @@ become names in the attribution view. Push-based connectors (CI/CD, custom webho
 ### The dashboard
 
 **Overview · Usage · Request history · Alerts · Shadow AI · Budgets · Governance · Approvals · Providers & Keys · API keys ·
-Routing · Connectors · Audit log · Cost attribution · Cost centers · Chargebacks · Unit economics · Reconciliation ·
+Routing · Agent runs · Connectors · Audit log · Cost attribution · Cost centers · Chargebacks · Unit economics · Reconciliation ·
 Forecasting · Model comparison · Team · Settings.** In-app docs live at `/docs`.
 ROI, Board reports, Benchmark and Simulator are hidden unless `NEXT_PUBLIC_EXPERIMENTAL=1`.
 
@@ -424,10 +425,13 @@ routing with failover (streamed requests included) · BYOK key failover · budge
 audit trail · CSV export · RBAC and tenant isolation of the management API · connector sync against fixture servers (all
 eight types) · SSRF and signature checks · both SDKs against a live gateway.
 
+Runaway breaker: loop and limit detection, resume / kill / cooldown, fail-open behaviour, tenant isolation and RBAC of its API, blocking on `/v1/messages` and chat completions, streamed usage, and the `tokenistt breaker` commands against a live gateway.
+
 ## ⚠️ Known gaps
 
 Stated plainly so nobody is surprised:
 
+- **Runaway breaker:** thresholds are starting points, calibrated only on simulated traffic. Real Claude Code has been run against it with a fake upstream, not with a real model. A loop whose output changes every time is caught only by token, cost or length limits. Without Redis, counters are per gateway instance. It sees model requests only, not tool calls on the developer's machine. `/v1/chat/completions` returns text only, so tool-using agents need `/v1/messages`.
 - **Connectors are tested against fixture servers, not the live services** (no credentials were available). Field names follow each vendor's public API docs; expect small fixes on first real use.
 - **Some older dashboard pages** (Usage, Budgets, Governance, Providers, Team, Forecasting …) predate the management API and read Postgres directly. Pages for routing, model comparison, API keys, request history, alerts, audit, approvals and connectors use the gateway API.
 - **The VS Code extension is a `.vsix` build, not on the Marketplace**, and has been type-checked and unit-tested but not yet run by hand in an Extension Development Host. Only gateway traffic is counted.
