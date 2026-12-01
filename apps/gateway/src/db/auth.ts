@@ -63,6 +63,8 @@ export interface AuthContext {
   rateLimitPerMinute?: number;
   /** Team/project/cost-attribution resolved per request from x-tokenistt-* headers */
   attribution?: import('../services/workspaceResolver.js').Attribution;
+  /** Agent run this request belongs to, set by the runaway breaker so its usage is counted */
+  breakerRunId?: string;
   /** Atomic budget reservation tracking for concurrency protection */
   budgetReservation?: {
     estimated: number;

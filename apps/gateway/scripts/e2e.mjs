@@ -269,6 +269,51 @@ async function main() {
   check('streamed /v1/messages is in the ledger with usage from the events', m2 && m2.completion_tokens === 1000 && Math.abs(m2.cost - 0.021) < 1e-9, JSON.stringify(nat));
   check('/v1/embeddings is in the ledger with no completion tokens', e1 && e1.prompt_tokens === 2000 && e1.completion_tokens === 0 && Math.abs(e1.cost - 0.00004) < 1e-9, JSON.stringify(nat));
 
+  console.log('\nRunaway breaker');
+  await pool.query(`INSERT INTO breaker_settings (organization_id, mode) VALUES ($1,'enforce') ON CONFLICT (organization_id) DO UPDATE SET mode = 'enforce', thresholds = '{}'`, [orgId]);
+  await sleep(6000); // the gateway caches settings for 5s
+  const stuckHistory = [{ role: 'user', content: 'fix the test' }, ...[1, 2, 3, 4, 5].flatMap(i => [
+    { role: 'assistant', content: [{ type: 'tool_use', id: `tu_${i}`, name: 'Bash', input: { command: 'npm test' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu_${i}`, content: '1 failing' }] },
+  ])];
+  const asRun = (run, body) => anth({ 'x-api-key': token, 'x-tokenistt-run': run }, { ...aBody, ...body });
+  const upstreamBefore = fixtureSeen.length;
+  const stuck = await asRun('loop-1', { messages: stuckHistory });
+  const stuckJson = await stuck.json().catch(() => null);
+  check('a looping run on /v1/messages is stopped with 403 circuit_open', stuck.status === 403 && stuckJson?.error?.code === 'circuit_open' && stuckJson?.error?.rule === 'tool_loop', `${stuck.status} ${JSON.stringify(stuckJson)}`);
+  check('the stopped request never reaches the provider', fixtureSeen.length === upstreamBefore, String(fixtureSeen.length - upstreamBefore));
+  const healthy = await asRun('healthy-1', {});
+  check('another run on the same key keeps working', healthy.status === 200, String(healthy.status));
+  await sleep(700);
+  const brow = (await pool.query(`SELECT cost_usd::float AS cost, error_code FROM transactions WHERE organization_id = $1 AND provider = 'breaker' ORDER BY id DESC LIMIT 1`, [orgId])).rows[0];
+  check('the stopped request is in the ledger at no cost', brow?.error_code === 'circuit_open' && brow.cost === 0, JSON.stringify(brow));
+  const btrip = (await pool.query(`SELECT status, rule FROM breaker_trips WHERE organization_id = $1 AND run_id = 'loop-1'`, [orgId])).rows;
+  check('one open trip is recorded', btrip.length === 1 && btrip[0].status === 'open' && btrip[0].rule === 'tool_loop', JSON.stringify(btrip));
+
+  const oStuck = [{ role: 'user', content: 'fix' }, ...[1, 2, 3, 4, 5].flatMap(i => [
+    { role: 'assistant', content: null, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'run', arguments: '{"c":"npm test"}' } }] },
+    { role: 'tool', content: 'fail', tool_call_id: `c${i}` },
+  ])];
+  const ochat = await chat(token, { model: 'mock:echo', messages: oStuck }, { 'x-tokenistt-run': 'loop-chat' });
+  check('a looping run on /v1/chat/completions is stopped too', ochat.status === 403 && ochat.json?.error?.code === 'circuit_open', `${ochat.status} ${JSON.stringify(ochat.json)}`);
+
+  await pool.query(`UPDATE breaker_settings SET thresholds = '{"token_burn": 100}' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+  const s1 = await asRun('stream-burn', { stream: true });
+  await s1.text();
+  await sleep(800);
+  const s2 = await asRun('stream-burn', { messages: [{ role: 'user', content: 'again' }] });
+  const s2Json = await s2.json().catch(() => null);
+  check('usage from a streamed response counts toward the limits', s1.status === 200 && s2.status === 403 && s2Json?.error?.rule === 'token_burn', `${s1.status} ${s2.status} ${JSON.stringify(s2Json)}`);
+
+  await pool.query(`UPDATE breaker_settings SET mode = 'alert_only', thresholds = '{}' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+  const soft = await asRun('loop-soft', { messages: stuckHistory });
+  await soft.text();
+  check('alert_only never blocks and says what it would have done', soft.status === 200 && soft.headers.get('x-tokenistt-breaker') === 'would_trip; rule=tool_loop', `${soft.status} ${soft.headers.get('x-tokenistt-breaker')}`);
+  await pool.query(`UPDATE breaker_settings SET mode = 'off' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+
   console.log('\nAttribution & audit');
   const attr = (await admin('GET', '/attribution')).json;
   check('spend attributed to feature=search and repo=acme/api', attr.some(a => a.dimension === 'feature' && a.value === 'search') && attr.some(a => a.dimension === 'repo' && a.value === 'acme/api'), JSON.stringify(attr).slice(0, 300));

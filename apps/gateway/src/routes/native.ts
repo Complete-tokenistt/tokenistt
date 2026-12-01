@@ -24,6 +24,7 @@ import { findCompatConfig } from '../providers/openaiCompat.js';
 import { calculateCostWithStatus } from '../services/pricing.js';
 import { resolvePricingTierDynamic } from '../services/pricingDb.js';
 import { logTransaction } from '../db/transactionLogger.js';
+import { guardRequest, blockBody } from '../services/breaker/index.js';
 
 export const nativeRouter = Router();
 
@@ -117,6 +118,17 @@ async function preflight(req: Request, res: Response, flavor: Flavor, endpoint: 
     res.setHeader('x-tokenistt-budget-percent', budget.result.percentUsed.toFixed(1));
   }
   if (budget.throttleMs > 0) await new Promise((r) => setTimeout(r, budget.throttleMs));
+
+  const held = await guardRequest(auth, req, res);
+  if (held) {
+    res.status(403).json(blockBody(held, flavor));
+    logTransaction({
+      auth, provider: 'breaker', model: finalModel, endpoint, requestId, promptTokens: 0, completionTokens: 0, totalTokens: 0,
+      inputCostUsd: 0, outputCostUsd: 0, costUsd: 0, durationMs: 0, status: 'error', errorCode: 'circuit_open',
+      metadata: { cost_status: 'NOT_APPLICABLE', breaker_rule: held.rule, trip_id: held.tripId },
+    }).catch(() => {});
+    return null;
+  }
 
   return { auth, requestId, model: finalModel };
 }
