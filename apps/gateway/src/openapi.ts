@@ -67,6 +67,13 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: '/v1/admin/approvals/{id}/approve', tag: 'Governance', auth: ADMIN, permission: 'approvals:decide', summary: 'Approve a pending request.' },
   { method: 'post', path: '/v1/admin/approvals/{id}/deny', tag: 'Governance', auth: ADMIN, permission: 'approvals:decide', summary: 'Deny a pending request.' },
 
+  { method: 'get', path: '/v1/admin/breaker/trips', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'Runs the runaway breaker stopped or flagged.', query: ['status', 'limit'] },
+  { method: 'get', path: '/v1/admin/breaker/trips/{id}', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'One trip, with its evidence and the synced coding-agent session of the same run, if any.' },
+  { method: 'post', path: '/v1/admin/breaker/trips/{id}/resume', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Let a stopped run continue, with one more allowance for the rule that tripped.' },
+  { method: 'post', path: '/v1/admin/breaker/trips/{id}/kill', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Keep a stopped run blocked for 24 hours.' },
+  { method: 'get', path: '/v1/admin/breaker/settings', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'Breaker mode, thresholds and cooldown.' },
+  { method: 'patch', path: '/v1/admin/breaker/settings', tag: 'Agent runs', auth: ADMIN, permission: 'policies:write', summary: 'Change the breaker mode, thresholds or cooldown.', body: '{ mode?: off|alert_only|enforce, thresholds?, cooldownSeconds? }' },
+
   { method: 'get', path: '/v1/admin/workspaces', tag: 'Organization', auth: ADMIN, permission: 'spend:read', summary: 'List workspaces.' },
   { method: 'post', path: '/v1/admin/workspaces', tag: 'Organization', auth: ADMIN, permission: 'keys:write', summary: 'Create a workspace (cost center).', body: '{ name, cost_center, budget_cap_usd? }' },
   { method: 'get', path: '/v1/admin/teams', tag: 'Organization', auth: ADMIN, permission: 'spend:read', summary: 'List teams.' },

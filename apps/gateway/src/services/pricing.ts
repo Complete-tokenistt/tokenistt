@@ -44,10 +44,22 @@ export const PRICING: Record<string, PricingTier> = {
   'anthropic:claude-3-sonnet-20240229': { input: 3.00, output: 15.00 },
   'anthropic:claude-3-haiku': { input: 0.25, output: 1.25, cachedInput: 0.03, cacheWrite: 0.30 },
   'anthropic:claude-3-haiku-20240307': { input: 0.25, output: 1.25, cachedInput: 0.03, cacheWrite: 0.30 },
+  // Current generation, per platform.claude.com pricing (fetched 2026-11-12). Cache reads bill at 0.05x input
+  // on Opus/Sonnet 5.5 and 0.025x on Fable 5.2; 5-minute cache writes at 1.25x. Haiku 5.5 is not listed
+  // because its price depends on prompt length (over 100K tokens costs more) and a tier has no way to
+  // express that: it stays COST_UNAVAILABLE rather than being priced wrongly.
+  'anthropic:claude-fable-5-2': { input: 8.00, output: 40.00, cachedInput: 0.20, cacheWrite: 10.00 },
+  'anthropic:claude-opus-5-5': { input: 4.00, output: 20.00, cachedInput: 0.20, cacheWrite: 5.00 },
+  'anthropic:claude-sonnet-5-5': { input: 2.00, output: 10.00, cachedInput: 0.10, cacheWrite: 2.50 },
   'anthropic:claude-2.1': { input: 8.00, output: 24.00 },
   'anthropic:claude-2.0': { input: 8.00, output: 24.00 },
   'anthropic:claude-instant': { input: 0.80, output: 2.40 },
   
+  // OpenAI embeddings (input tokens only; no output charge). List prices from OpenAI's pricing page.
+  'openai:text-embedding-3-small': { input: 0.02, output: 0 },
+  'openai:text-embedding-3-large': { input: 0.13, output: 0 },
+  'openai:text-embedding-ada-002': { input: 0.10, output: 0 },
+
   // AWS Bedrock Models (on-demand list prices; Bedrock charges the same per-token rates as the model
   // vendor for these models, so no extra markup is applied)
   'bedrock:claude-3-5-sonnet': { input: 3.00, output: 15.00 },

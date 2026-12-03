@@ -44,3 +44,5 @@ __pycache__/
 # Runtime queues & scratch
 *.jsonl
 .tokenistt
+# Local demo state (holds a demo-only API key)
+.demo/

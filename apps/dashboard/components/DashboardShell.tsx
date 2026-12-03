@@ -225,9 +225,9 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
             <div className="dash-sidebar-foot">
               <div className="dash-plan-card" data-tour="tour-plancard">
-                <div className="mono" style={{ fontSize: 11.5, color: "var(--violet)", letterSpacing: "0.05em" }}>PHASE 1</div>
+                <div className="mono" style={{ fontSize: 11.5, color: "var(--violet)", letterSpacing: "0.05em" }}>SELF-HOSTED</div>
                 <div style={{ fontSize: 13.5, color: "var(--fg-2)", marginTop: 4, lineHeight: 1.5 }}>
-                  Governance, providers, cost centers, reconciliation, shadow AI, team, benchmark, and settings run on live data. The rest is preview data until wired up.
+                  Open-source AI cost visibility and governance, running on your own gateway and database.
                 </div>
                 <button type="button" className="mono dash-link-btn" style={{ marginTop: 10 }} onClick={() => setTourOpen(true)}>
                   ↻ Retake the tour
