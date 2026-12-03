@@ -7,6 +7,7 @@
  *   requests that are safe to repeat (GET, or `idempotent: true` such as ingest keyed by event_id).
  * - Errors are mapped to typed CliErrors with a hint; credentials are scrubbed from every message.
  */
+import { createHash } from "node:crypto";
 import { ApiError, AuthError, CliError, NetworkError } from '../core/errors.js';
 import { redactText } from '../core/redact.js';
 import type { ResolvedConfig } from '../config/store.js';
@@ -61,6 +62,11 @@ export class ApiClient {
   }
   get hasKey(): boolean {
     return !!this.cfg.apiKey;
+  }
+
+  /** Namespace acknowledgments by gateway and credential without storing the key. */
+  get syncDestination(): string {
+    return createHash('sha256').update(JSON.stringify([this.baseUrl.replace(/\/+$/, ''), this.cfg.apiKey ?? null])).digest('hex');
   }
 
   private headers(mode: AuthMode): Record<string, string> {
