@@ -167,7 +167,7 @@ describe('B3 — Durable Transaction Queue', () => {
       status: 'success',
       errorCode: null,
       durationMs: 1200,
-      metadata: { trace_id: 'trace-1' },
+      metadata: { trace_id: 'trace-1', visitor: 'visitor-1', session: 'session-1' },
       queuedAt: new Date().toISOString(),
       attempts: 0,
     });
@@ -186,8 +186,10 @@ describe('B3 — Durable Transaction Queue', () => {
 
   it('drainQueue with mock pool → persists and clears the queue', async () => {
     let insertedId: string | null = null;
+    let insertedMetadata: Record<string, unknown> | undefined;
     const mockPool = {
       query: async (_sql: string, params: any[]) => {
+        insertedMetadata = JSON.parse(params[22]);
         insertedId = params[7]; // request_id is $8 (index 7)
         return { rows: [] };
       },
@@ -196,6 +198,8 @@ describe('B3 — Durable Transaction Queue', () => {
     await mod.drainQueue(mockPool);
 
     assert.equal(insertedId, 'req-b3-001', 'Pool should receive the queued request_id');
+    assert.equal(insertedMetadata?.visitor, 'visitor-1');
+    assert.equal(insertedMetadata?.session, 'session-1');
     const content = readFileSync(QUEUE_PATH, 'utf-8');
     assert.equal(content.trim(), '', 'Queue file should be empty after successful drain');
   });
