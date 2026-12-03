@@ -56,6 +56,10 @@ export const MIGRATIONS: string[] = [
   `CREATE TABLE embeddings (node_id TEXT NOT NULL, model TEXT NOT NULL, hash TEXT NOT NULL, vector BLOB NOT NULL, PRIMARY KEY (node_id, model)) STRICT, WITHOUT ROWID;`,
   `ALTER TABLE agent_sessions ADD COLUMN proxy_host TEXT;
    CREATE TABLE agent_ledger_sent (session_key TEXT NOT NULL, request_id TEXT NOT NULL, PRIMARY KEY (session_key, request_id)) STRICT, WITHOUT ROWID;`,
+  `CREATE TABLE sync_acknowledgments (
+     destination TEXT NOT NULL, kind TEXT NOT NULL, record_key TEXT NOT NULL, revision TEXT NOT NULL,
+     PRIMARY KEY (destination, kind, record_key)
+   ) STRICT, WITHOUT ROWID;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
