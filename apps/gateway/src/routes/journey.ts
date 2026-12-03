@@ -67,7 +67,7 @@ const reads = [
   ['summary', 'summary'], ['people', 'people'], ['topics', 'topics'], ['people/:id', 'timeline'],
 ] as const;
 for (const [path, report] of reads) {
-  journeyRouter.get(`/admin/journey/${path}`, adminAuth, requirePermission('spend:read'), async (req, res) => {
+  journeyRouter.get(`/admin/journey/${path}`, ipLimiter, adminAuth, requirePermission('spend:read'), async (req, res) => {
     if (!process.env.DATABASE_URL) return fail(res, 503, 'Database not configured');
     const scope = orgScope(req);
     if (!scope.ok) return fail(res, 400, scope.message);
