@@ -111,7 +111,9 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const meta = SECTION_META[safePathname] || SECTION_META["/"];
+  const meta = safePathname === "/cli/connect"
+    ? { title: "Connect Tokenistt CLI", kicker: "Setup", desc: "Approve this device to connect your terminal and dashboard." }
+    : SECTION_META[safePathname] || SECTION_META["/"];
   const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
 
   function notify(message: string) {

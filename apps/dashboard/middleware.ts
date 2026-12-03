@@ -5,6 +5,7 @@ const PUBLIC_PATHS = [
   '/api/auth/register', // self-guarded: needs ADMIN_SECRET and only works while no user exists
   '/api/auth/setup-status',
   '/api/auth/logout',
+  '/api/cli/connection',
   '/login',
   '/',
   '/onboarding',
@@ -102,6 +103,8 @@ async function verifyJwtEdge(token: string, secret: string): Promise<AuthSession
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  const login = new URL("/login", req.url);
+  if (pathname === "/cli/connect") login.searchParams.set("next", pathname + req.nextUrl.search);
 
   // 0. Open mode: no login. The sign-in page has nothing to do, so send it home.
   if (process.env.AUTH_MODE === 'open') {
@@ -129,7 +132,7 @@ export async function middleware(req: NextRequest) {
         { status: 503 }
       );
     }
-    return NextResponse.redirect(new URL('/login', req.url));
+    return NextResponse.redirect(login);
   }
 
   // 4. Extract token from cookie or Authorization header
@@ -143,7 +146,7 @@ export async function middleware(req: NextRequest) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: { message: 'Unauthorized', status: 401 } }, { status: 401 });
     }
-    return NextResponse.redirect(new URL('/login', req.url));
+    return NextResponse.redirect(login);
   }
 
   const session = await verifyJwtEdge(token, JWT_SECRET_RESOLVED);
@@ -151,7 +154,7 @@ export async function middleware(req: NextRequest) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: { message: 'Session expired or invalid', status: 401 } }, { status: 401 });
     }
-    return NextResponse.redirect(new URL('/login', req.url));
+    return NextResponse.redirect(login);
   }
 
   // 5. Inject verified identity headers into downstream request

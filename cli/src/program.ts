@@ -45,6 +45,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       [
         '',
         'New here? Run `tokenistt setup` for a guided walk-through, or by hand, in a Git repository:',
+        '  tokenistt setup --agent-prompt        print a setup prompt to give your AI coding agent',
         '  tokenistt init                       set up this repo (no network needed)',
         '  tokenistt agents connect claude-code track your coding agent (codex, antigravity too)',
         '  tokenistt run claude                 start your agent here, tracked, with a live status line',
