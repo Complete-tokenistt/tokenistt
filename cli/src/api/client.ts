@@ -7,7 +7,7 @@
  *   requests that are safe to repeat (GET, or `idempotent: true` such as ingest keyed by event_id).
  * - Errors are mapped to typed CliErrors with a hint; credentials are scrubbed from every message.
  */
-import { createHash } from "node:crypto";
+import { scryptSync } from 'node:crypto';
 import { ApiError, AuthError, CliError, NetworkError } from '../core/errors.js';
 import { redactText } from '../core/redact.js';
 import type { ResolvedConfig } from '../config/store.js';
@@ -44,6 +44,7 @@ export class ApiClient {
   private readonly baseDelayMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (line: string) => void;
+  private syncDestinationId?: string;
 
   constructor(private readonly cfg: Pick<ResolvedConfig, 'apiUrl' | 'token' | 'adminSecret' | 'organizationId' | 'apiKey'>, private readonly opts: ClientOptions = {}) {
     this.f = opts.fetch ?? fetch;
@@ -66,7 +67,9 @@ export class ApiClient {
 
   /** Namespace acknowledgments by gateway and credential without storing the key. */
   get syncDestination(): string {
-    return createHash('sha256').update(JSON.stringify([this.baseUrl.replace(/\/+$/, ''), this.cfg.apiKey ?? null])).digest('hex');
+    const address = this.baseUrl.replace(/\/+$/, '');
+    this.syncDestinationId ??= scryptSync(this.cfg.apiKey ?? '', `Tokenistt sync destination: ${address}`, 32).toString('hex');
+    return this.syncDestinationId;
   }
 
   private headers(mode: AuthMode): Record<string, string> {
