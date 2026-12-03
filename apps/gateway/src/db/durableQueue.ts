@@ -115,12 +115,12 @@ export async function drainQueue(pool: any): Promise<void> {
           cost_usd, amortized_cost_usd, input_cost_usd, output_cost_usd,
           prompt_tokens, completion_tokens, total_tokens,
           cache_creation_tokens, cache_read_tokens,
-          status, error_code, duration_ms, metadata
+          status, error_code, duration_ms, metadata, created_at
         )
         SELECT
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
           $11, $12, $13, $14, $15, $16, $17, $18, $19,
-          $20, $21, $22, $23
+          $20, $21, $22, $23, $24
         WHERE NOT EXISTS (
           SELECT 1 FROM transactions WHERE request_id = $8
         )`,
@@ -130,7 +130,7 @@ export async function drainQueue(pool: any): Promise<void> {
           tx.costUsd, tx.costUsd, tx.inputCostUsd, tx.outputCostUsd,
           tx.promptTokens, tx.completionTokens, tx.totalTokens,
           tx.cacheCreationTokens, tx.cacheReadTokens,
-          tx.status, tx.errorCode, tx.durationMs, JSON.stringify(tx.metadata),
+          tx.status, tx.errorCode, tx.durationMs, JSON.stringify(tx.metadata), tx.queuedAt,
         ]
       );
       console.log(`[DurableQueue] Recovered transaction ${tx.requestId}`);
