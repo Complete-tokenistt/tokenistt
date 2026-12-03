@@ -1,0 +1,39 @@
+
+.actions, .flags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+.actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.funnel {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  padding: 0;
+  margin: 12px 0 20px;
+}
+.funnel li {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--line-soft);
+  background: var(--bg-2);
+}
+.funnel strong {
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  line-height: 1.15;
+}
+.funnel span, .note {
+  color: var(--fg-2);
+}
+.note {
+  margin: 12px 0 0;
+  font-size: 0.85rem;
+}
