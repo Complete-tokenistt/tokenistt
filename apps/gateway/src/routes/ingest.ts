@@ -60,7 +60,7 @@ const EventSchema = z.object({
   error_code: z.string().trim().max(100).optional(),
   streamed: z.boolean().optional(),
   attribution: z.object({
-    user: label.optional(), customer: label.optional(), lead: label.optional(), session: label.optional(),
+    visitor: label.optional(), user: label.optional(), customer: label.optional(), lead: label.optional(), session: label.optional(),
     feature: label.optional(), environment: label.optional(), project: label.optional(), team: label.optional(),
     repo: label.optional(), ticket: label.optional(),
   }).strict().optional(),
@@ -164,7 +164,7 @@ ingestRouter.post('/ingest/events', ipLimiter, async (req: Request, res: Respons
           e.status, e.error_code ?? null, e.latency_ms ?? null,
           JSON.stringify({
             source: `ingest:${body.data.source}`, schema_version: INGEST_SCHEMA_VERSION, streamed: e.streamed ?? false,
-            cost_status: cost?.costStatus ?? 'NOT_APPLICABLE', lead: a.lead ?? null, session: a.session ?? null,
+            cost_status: cost?.costStatus ?? 'NOT_APPLICABLE', visitor: a.visitor ?? null, lead: a.lead ?? null, session: a.session ?? null,
           }),
           attr.teamId?.toString() ?? null, attr.projectId?.toString() ?? null, attr.environment,
           attr.repo, attr.ticket, attr.feature, attr.customer, attr.employee, new Date(at).toISOString(),
