@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Section from "@/components/Section";
 import { StatusPill } from "@/components/StatusBadges";
 import { StateNote, useGateway } from "@/lib/useGateway";
 
@@ -41,8 +42,27 @@ export default function AgentActivityPage() {
   const sessionRows = rows<Session>(sessions);
   const memoryRows = rows<Memory>(memories);
 
-  if (repos.loading || repos.error || list.length === 0) {
-    return <StateNote loading={repos.loading} error={repos.error} empty="Nothing synced yet. In a repository run `tokenistt sync --dry-run`, then `tokenistt sync --enable`." />;
+  function refreshActivity() {
+    repos.reload();
+    if (repoId) {
+      sessions.reload();
+      memories.reload();
+      graph.reload();
+    }
+  }
+
+  const refresh = <button className="btn btn-ghost btn-sm" type="button" onClick={refreshActivity} disabled={repos.loading}>Refresh activity</button>;
+  if (repos.loading && list.length === 0) return <StateNote loading error={null} />;
+  if (repos.error) return <Section title="Agent activity unavailable" action={refresh}><StateNote loading={false} error={repos.error} /></Section>;
+  if (list.length === 0) {
+    return <Section title="Connect your first coding agent" action={refresh}>
+      <ol style={{ paddingLeft: 20, lineHeight: 1.8 }}>
+        <li>Run <code>tokenistt setup</code> in your application repository and connect your Tokenistt installation and coding agent.</li>
+        <li>Run a task in the coding agent, then use <code>tokenistt sessions</code> to check that it was recorded locally.</li>
+        <li>Preview what will be shared with <code>tokenistt sync --dry-run</code>. When ready, run <code>tokenistt sync --enable</code> and refresh this page.</li>
+      </ol>
+      <p>Use <code>tokenistt doctor</code> if the connection or agent setup fails.</p>
+    </Section>;
   }
 
   const byCategory = new Map<string, Memory[]>();
@@ -50,7 +70,7 @@ export default function AgentActivityPage() {
 
   return (
     <div>
-      <div className="dash-section-head"><div className="mono dash-section-label">REPOSITORIES · {list.length}</div></div>
+      <div className="dash-section-head">{refresh}<div className="mono dash-section-label">REPOSITORIES · {list.length}</div></div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12, marginBottom: 24 }}>
         {list.map((r) => (
           <button key={r.id} type="button" className="card" onClick={() => setRepoId(r.id)}
@@ -75,7 +95,7 @@ export default function AgentActivityPage() {
 
       {tab === "sessions" && (
         <>
-          <StateNote loading={sessions.loading} error={sessions.error} empty={!sessions.loading && !sessions.error && sessionRows.length === 0 ? "No sessions synced for this repository." : undefined} />
+          <StateNote loading={sessions.loading} error={sessions.error} empty={!sessions.loading && !sessions.error && sessionRows.length === 0 ? "Repository connected. Record a task with your coding agent, then run tokenistt sync to upload the session." : undefined} />
           {sessionRows.length > 0 && (
             <div className="card" style={{ overflow: "hidden" }}>
               {sessionRows.map((s, i, a) => (
