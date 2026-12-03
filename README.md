@@ -426,6 +426,8 @@ eight types) · SSRF and signature checks · both SDKs against a live gateway.
 
 ## ⚠️ Known gaps
 
+- [Customer Economics demo](examples/saas-chat-demo) measures chatbot model costs for tagged visits and linked conversions. Topic reports use the latest label per session, and visitor identity depends on the site's tracking. The demo needs production consent and privacy controls before use on a public site.
+
 Stated plainly so nobody is surprised:
 
 - **Connectors are tested against fixture servers, not the live services** (no credentials were available). Field names follow each vendor's public API docs; expect small fixes on first real use.
