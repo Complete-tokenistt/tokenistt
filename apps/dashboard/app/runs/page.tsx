@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import Section from "@/components/Section";
 import Badge from "@/components/Badge";
 import { Kpi } from "@/components/Kpi";
@@ -11,9 +12,10 @@ type Status = "flagged" | "open" | "resumed" | "killed" | "expired";
 type Trip = {
   id: string; run_id: string; rule: string; scope: "run" | "key"; status: Status; reason: string;
   evidence: Record<string, unknown>; snapshot: { requests: number; tokens: number; costUsd: number; costComplete: boolean };
-  hit_count: number; tripped_at: string; decided_by: string | null;
+  hit_count: number; tripped_at: string; decided_by: string | null; decided_at: string | null;
+  mode: "alert_only" | "enforce"; expected_behavior: boolean | null;
 };
-type Session = { agent: string; branch: string | null; state: string; changed_files: unknown; counts: unknown; repository: string };
+type Session = { agent: string; branch: string | null; state: string; changed_files: unknown; counts: unknown; repository: string; repository_id: string; session_id: string };
 type Detail = Trip & { session: Session | null };
 type Mode = "off" | "alert_only" | "enforce";
 
@@ -40,6 +42,7 @@ export default function AgentRunsPage() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
 
   // Local state instead of useGateway: a background refresh must not flash "Loading" or close the open row.
@@ -58,6 +61,7 @@ export default function AgentRunsPage() {
   }, []);
 
   useEffect(() => {
+    setOpenId(new URLSearchParams(window.location.search).get("trip"));
     reload();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") reload();
@@ -73,11 +77,13 @@ export default function AgentRunsPage() {
     return () => { live = false; };
   }, [openId]);
 
-  async function act(run: () => Promise<unknown>) {
+  async function act(run: () => Promise<unknown>, message?: string) {
     setBusy(true);
     setActionError(null);
+    setFeedback("");
     try {
       await run();
+      if (message) setFeedback(message);
     } catch (e: any) {
       setActionError(e.message);
     } finally {
@@ -94,7 +100,8 @@ export default function AgentRunsPage() {
 
   function decide(trip: Trip, verb: "resume" | "kill") {
     if (verb === "kill" && !confirm("Kill this run? It stays blocked for 24 hours.")) return;
-    act(() => gatewayFetch(`breaker/trips/${trip.id}/${verb}`, { method: "POST" }));
+    act(() => gatewayFetch(`breaker/trips/${trip.id}/${verb}`, { method: "POST" }),
+      verb === "resume" ? "Run resumed. The breaker released the block." : "Run killed. The gateway will block it for 24 hours.");
   }
 
   const count = (s: Status) => trips?.filter((t) => t.status === s).length ?? 0;
@@ -124,6 +131,7 @@ export default function AgentRunsPage() {
         action={<button className="btn" onClick={reload}>Refresh</button>}>
         <StateNote loading={trips === null && !error} error={error} />
         {actionError && <div className="mono" role="alert" style={{ color: "var(--red)", fontSize: 13, marginBottom: 10 }}>{actionError}</div>}
+        {feedback && <p role="status">{feedback}</p>}
         {trips?.length === 0 && <div className="mono" style={{ ...small, fontSize: 13 }}>No runaway runs detected.</div>}
         {trips && trips.length > 0 && (
           <div className="data-table-wrap">
@@ -153,6 +161,7 @@ export default function AgentRunsPage() {
                       <td style={{ ...td, width: 150 }}>
                         <Badge tone={t.status}>{t.status}</Badge>
                         {t.decided_by && <div className="mono" style={small}>by {t.decided_by}</div>}
+                        {t.decided_at && <div className="mono" style={small}>{fmtTime(t.decided_at)}</div>}
                         {t.hit_count > 1 && <div className="mono" style={small}>blocked {t.hit_count - 1} more</div>}
                       </td>
                       <td style={{ ...td, width: 180 }} onClick={(e) => e.stopPropagation()}>
@@ -170,6 +179,21 @@ export default function AgentRunsPage() {
                           {detail?.id !== t.id ? <div className="mono" style={small}>Loading…</div> : (
                             <div style={{ display: "grid", gap: 10 }}>
                               <div>
+                                {t.rule === "tool_loop" && typeof detail.evidence.count === "number" &&
+                                  <p>The same tool call returned the same result {detail.evidence.count} times in a row.</p>}
+                                {typeof detail.evidence.limit === "number" && <p>Observed {String(detail.evidence.value ?? detail.evidence.count)} · threshold at trip {detail.evidence.limit}</p>}
+                                {t.mode === "alert_only" && <div className="dash-setup-actions">
+                                  <span>{t.expected_behavior === null ? "Awaiting review" : t.expected_behavior ? "Expected behavior" : "Confirmed incident"}</span>
+                                  {[true, false].map(expected => <button key={String(expected)} className="btn btn-sm" disabled={busy || t.expected_behavior === expected}
+                                    onClick={() => act(() => gatewayFetch(`breaker/trips/${t.id}/review`, {
+                                      method: "PATCH", body: JSON.stringify({ expected_behavior: expected }),
+                                    }), "Review saved.")}>{expected ? "Mark expected" : "Confirm incident"}</button>)}
+                                </div>}
+                                <button className="btn btn-sm" onClick={() => navigator.clipboard.writeText(t.run_id)
+                                  .then(() => setFeedback("Run ID copied.")).catch(() => setActionError("Clipboard unavailable."))}>Copy run ID</button>
+                                {" "}<code style={{ overflowWrap: "anywhere" }}>{t.run_id}</code>
+                              </div>
+                              <div>
                                 <div className="mono" style={{ ...small, textTransform: "uppercase" }}>Evidence (hashes and counts only)</div>
                                 <pre className="mono" style={{ fontSize: 12, margin: "4px 0 0", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>{JSON.stringify(detail.evidence, null, 2)}</pre>
                               </div>
@@ -177,7 +201,9 @@ export default function AgentRunsPage() {
                                 <div className="mono" style={{ ...small, textTransform: "uppercase" }}>Coding-agent session</div>
                                 {detail.session ? (
                                   <div className="mono" style={{ fontSize: 12.5, marginTop: 4 }}>
-                                    {detail.session.agent} in {detail.session.repository}
+                                    <Link className="dash-setup-link" href={`/agent-activity?repository=${detail.session.repository_id}&session=${encodeURIComponent(detail.session.session_id)}`}>
+                                      {detail.session.agent} in {detail.session.repository}
+                                    </Link>
                                     {detail.session.branch ? ` on ${detail.session.branch}` : ""} · {detail.session.state}
                                     <pre style={{ margin: "4px 0 0", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
                                       {JSON.stringify({ changed_files: detail.session.changed_files, counts: detail.session.counts }, null, 2)}

@@ -22,8 +22,8 @@ const state = join(root, '.demo');
 mkdirSync(state, { recursive: true });
 
 const PORTS = { gateway: 3100, dashboard: 3101, fake: 4600 };
-const GATEWAY = `http://localhost:${PORTS.gateway}`;
-const DASHBOARD = `http://localhost:${PORTS.dashboard}`;
+const GATEWAY = `http://127.0.0.1:${PORTS.gateway}`;
+const DASHBOARD = `http://127.0.0.1:${PORTS.dashboard}`;
 const ADMIN_DB = 'postgres://tokenistt:tokenistt@localhost:5433/tokenistt';
 const DEMO_DB = 'postgres://tokenistt:tokenistt@localhost:5433/tokenistt_demo';
 const REDIS_URL = 'redis://localhost:6380/5';
@@ -127,12 +127,15 @@ async function main() {
 
   say('Starting the gateway');
   start('gateway', 'node --import tsx src/server.ts', {
-    ...SECRETS, PORT: String(PORTS.gateway), DATABASE_URL: DEMO_DB, REDIS_URL, MOCK_PROVIDER: '1', DEFAULT_PROVIDER: 'mock', NODE_ENV: 'development',
+    ...SECRETS, PORT: String(PORTS.gateway), GATEWAY_HOST: '127.0.0.1', DATABASE_URL: DEMO_DB, REDIS_URL, MOCK_PROVIDER: '1', DEFAULT_PROVIDER: 'mock', NODE_ENV: 'development',
+    TOKENISTT_SIMULATED_TRAFFIC: '1',
     ANTHROPIC_BASE_URL: `http://127.0.0.1:${PORTS.fake}`, ANTHROPIC_API_KEY: 'fake-demo-key', OPENAI_API_KEY: '',
     TX_QUEUE_FILE: join(state, 'tx-queue.jsonl'), AUDIT_QUEUE_FILE: join(state, 'audit-queue.jsonl'),
   }, join(root, 'apps', 'gateway'));
   await waitFor('Gateway', `${GATEWAY}/health`);
 
+  const key = await admin('POST', '/keys', { name: `demo-agent-${Date.now().toString(36)}`, provider: 'anthropic' });
+  await admin('PATCH', '/breaker/settings', { mode: 'enforce' });
   const dashEnv = { ...SECRETS, AUTH_MODE: 'open', OPEN_ORG_ID: '1', GATEWAY_URL: GATEWAY, PUBLIC_GATEWAY_URL: GATEWAY, DATABASE_URL: DEMO_DB };
   const dashDir = join(root, 'apps', 'dashboard');
   if (rebuild) {
@@ -140,17 +143,16 @@ async function main() {
     run('dashboard build', 'npx next build', dashEnv, dashDir);
   }
   say('Starting the dashboard');
-  start('dashboard', `npx next start -p ${PORTS.dashboard}`, dashEnv, dashDir);
+  start('dashboard', `npx next start -H 127.0.0.1 -p ${PORTS.dashboard}`, { ...dashEnv, TOKENISTT_BREAKER_DEMO_KEY: key.token }, dashDir);
   await waitFor('Dashboard', `${DASHBOARD}/api/gateway/breaker/settings`);
 
-  const key = await admin('POST', '/keys', { name: `demo-agent-${Date.now().toString(36)}` });
-  await admin('PATCH', '/breaker/settings', { mode: 'enforce' });
   writeFileSync(join(state, 'env.json'), JSON.stringify({ gatewayUrl: GATEWAY, dashboardUrl: DASHBOARD, apiKey: key.token }, null, 2));
 
   console.log(`
 \x1b[32;1mDemo is ready.\x1b[0m  Breaker mode: enforce
 
-  Dashboard     ${DASHBOARD}/runs        (click "Skip" on the welcome tour)
+  Start here    ${DASHBOARD}/demo
+  Agent runs    ${DASHBOARD}/runs
   Gateway       ${GATEWAY}
   Logs          .demo/gateway.log, .demo/dashboard.log
 

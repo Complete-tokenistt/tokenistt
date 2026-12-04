@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useDashboard } from "@/components/DashboardShell";
 import { gatewayFetch } from "@/lib/useGateway";
+import VerifyConnection from "@/components/VerifyConnection";
 
 type Lang = "python" | "node" | "curl";
 type TestOption = { provider: string; model: string };
@@ -49,6 +50,7 @@ export default function OnboardingPage() {
   const [creating, setCreating] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
+  const [createdKeyId, setCreatedKeyId] = useState("");
 
   const [gatewayUrl, setGatewayUrl] = useState("http://localhost:3000");
   const [options, setOptions] = useState<TestOption[]>([]);
@@ -76,8 +78,9 @@ export default function OnboardingPage() {
     setKeyError(null);
     setCreating(true);
     try {
-      const out = await gatewayFetch<{ token: string }>("keys", { method: "POST", body: JSON.stringify({ name: keyName.trim() }) });
+      const out = await gatewayFetch<{ token: string; id: string }>("keys", { method: "POST", body: JSON.stringify({ name: keyName.trim() }) });
       setApiKey(out.token);
+      setCreatedKeyId(out.id);
       setStep(1);
     } catch (err: any) {
       setKeyError(err.message);
@@ -202,6 +205,9 @@ export default function OnboardingPage() {
           )}
         </div>
       )}
+
+      {step >= 1 && <VerifyConnection createdKey={createdKeyId} gateway={gatewayUrl} codingAgent />}
+      <Link className="btn btn-ghost" href="/demo">Open the local breaker demo</Link>
 
       {step === 2 && (
         <div className="card" style={{ padding: 22 }}>

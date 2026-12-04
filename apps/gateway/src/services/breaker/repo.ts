@@ -29,6 +29,7 @@ export interface TripRow {
   expires_at: string;
   decided_by: string | null;
   decided_at: string | null;
+  expected_behavior: boolean | null;
 }
 
 export interface LinkedSession {
@@ -38,12 +39,14 @@ export interface LinkedSession {
   changed_files: unknown;
   counts: unknown;
   repository: string;
+  repository_id: string;
+  session_id: string;
 }
 
 /** An unanswered trip past its expiry reads as expired, whether or not the row was rewritten yet. */
 const STATUS = `CASE WHEN status IN ('open','flagged') AND expires_at <= now() THEN 'expired' ELSE status END`;
 const FIELDS = (status: string) => `public_id::text AS id, virtual_key_id::text, run_id, rule, scope, mode, ${status} AS status, reason,
-  evidence, snapshot, hit_count, tripped_at, expires_at, decided_by, decided_at`;
+  evidence, snapshot, hit_count, tripped_at, expires_at, decided_by, decided_at, expected_behavior`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function getSettings(orgId: string): Promise<Settings> {
@@ -120,12 +123,21 @@ export async function getTrip(orgId: string, publicId: string): Promise<(TripRow
   const { rows } = await pool.query<TripRow>(`SELECT ${FIELDS(STATUS)} FROM breaker_trips WHERE organization_id = $1 AND public_id = $2`, [orgId, publicId]);
   if (!rows[0]) return null;
   const session = await pool.query<LinkedSession>(
-    `SELECT s.agent, s.branch, s.state, s.changed_files, s.counts, r.name AS repository
+    `SELECT s.agent, s.branch, s.state, s.changed_files, s.counts, s.session_id,
+            r.public_id::text AS repository_id, r.name AS repository
        FROM agent_sessions s JOIN code_repositories r ON r.id = s.repository_id
       WHERE s.organization_id = $1 AND r.organization_id = $1 AND s.session_id = $2
       ORDER BY s.last_event_at DESC LIMIT 1`,
     [orgId, rows[0].run_id]);
   return { ...rows[0], session: session.rows[0] ?? null };
+}
+
+export async function reviewFlag(org: string, id: string, expected: boolean): Promise<boolean> {
+  const result = await getPool().query(
+    `UPDATE breaker_trips SET expected_behavior = $3
+      WHERE organization_id = $1 AND public_id = $2 AND mode = 'alert_only'`,
+    [org, id, expected]);
+  return result.rowCount === 1;
 }
 
 /** Undoes a decision whose effect on the run state could not be applied. */

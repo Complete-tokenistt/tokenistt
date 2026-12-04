@@ -677,7 +677,7 @@ app.use((_req: Request, res: Response) => {
 
 const PORT = process.env.PORT || 3000;
 
-const server = app.listen(PORT, async () => {
+const server = app.listen({ port: Number(PORT), host: process.env.GATEWAY_HOST }, async () => {
   console.log(`
 ╔═══════════════════════════════════════════════════════════════╗
 ║              Tokenistt Universal Gateway                       ║

@@ -69,6 +69,7 @@ export const ROUTES: RouteDoc[] = [
 
   { method: 'get', path: '/v1/admin/breaker/trips', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'Runs the runaway breaker stopped or flagged.', query: ['status', 'limit'] },
   { method: 'get', path: '/v1/admin/breaker/trips/{id}', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'One trip, with its evidence and the synced coding-agent session of the same run, if any.' },
+  { method: 'patch', path: '/v1/admin/breaker/trips/{id}/review', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Review an alert-only trip as expected behavior or a confirmed incident.', body: '{ expected_behavior: boolean }' },
   { method: 'post', path: '/v1/admin/breaker/trips/{id}/resume', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Let a stopped run continue, with one more allowance for the rule that tripped.' },
   { method: 'post', path: '/v1/admin/breaker/trips/{id}/kill', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Keep a stopped run blocked for 24 hours.' },
   { method: 'get', path: '/v1/admin/breaker/settings', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'Breaker mode, thresholds and cooldown.' },
@@ -95,7 +96,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'delete', path: '/v1/admin/connectors/{id}', tag: 'Connectors', auth: ADMIN, permission: 'connectors:write', summary: 'Delete a connector and its entities.' },
   { method: 'get', path: '/v1/admin/attribution', tag: 'Connectors', auth: ADMIN, permission: 'spend:read', summary: 'Cost per attribution dimension (repo, ticket, sprint, feature, customer, employee).', query: ['dimension'] },
 
-  { method: 'get', path: '/v1/admin/requests', tag: 'Usage', auth: ADMIN, permission: 'spend:read', summary: 'Request history for the organization (cursor-paginated).', query: ['limit', 'before', 'status', 'actor', 'since'] },
+  { method: 'get', path: '/v1/admin/requests', tag: 'Usage', auth: ADMIN, permission: 'spend:read', summary: 'Request history for the organization (cursor-paginated).', query: ['limit', 'before', 'status', 'actor', 'since', 'request_id', 'key', 'cost_center', 'provider'] },
   { method: 'get', path: '/v1/admin/reports/export', tag: 'Usage', auth: ADMIN, permission: 'reports:export', summary: 'Monthly spend per cost center / provider / model as CSV.', query: ['month'] },
 ];
 

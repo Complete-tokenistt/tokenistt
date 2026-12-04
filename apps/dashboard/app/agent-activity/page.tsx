@@ -25,13 +25,21 @@ type Tab = "sessions" | "memories" | "graph";
 export default function AgentActivityPage() {
   const repos = useGateway<Repo[]>("repositories");
   const [repoId, setRepoId] = useState<string>("");
+  const [selectedSession, setSelectedSession] = useState("");
   const [tab, setTab] = useState<Tab>("sessions");
 
   const list = repos.data ?? [];
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setRepoId(params.get("repository") ?? "");
+    setSelectedSession(params.get("session") ?? "");
+  }, []);
   useEffect(() => { if (!repoId && list.length) setRepoId(list[0].id); }, [list, repoId]);
   const repo = list.find((r) => r.id === repoId);
 
-  const sessions = useGateway<Session[]>(repoId ? `agent-sessions?repository=${repoId}&limit=100` : "repositories");
+  const sessions = useGateway<Session[]>(repoId
+    ? `agent-sessions?${new URLSearchParams({ repository: repoId, session: selectedSession, limit: "100" })}`
+    : "repositories");
   const memories = useGateway<Memory[]>(repoId ? `repositories/${repoId}/memories` : "repositories");
   const graph = useGateway<Graph>(repoId ? `repositories/${repoId}/graph` : "repositories");
 
@@ -53,7 +61,7 @@ export default function AgentActivityPage() {
       <div className="dash-section-head"><div className="mono dash-section-label">REPOSITORIES · {list.length}</div></div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 12, marginBottom: 24 }}>
         {list.map((r) => (
-          <button key={r.id} type="button" className="card" onClick={() => setRepoId(r.id)}
+          <button key={r.id} type="button" className="card" onClick={() => { setRepoId(r.id); setSelectedSession(""); }}
             style={{ padding: 16, textAlign: "left", cursor: "pointer", borderColor: r.id === repoId ? "var(--violet)" : undefined }}>
             <div style={{ fontSize: 15, color: "var(--fg)" }}>{r.name}</div>
             <div className="mono" style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 3 }}>{r.branch ?? "no branch"} · {r.commit_sha?.slice(0, 7) ?? "no commit"}</div>
@@ -81,7 +89,7 @@ export default function AgentActivityPage() {
               {sessionRows.map((s, i, a) => (
                 <div key={s.agent + s.session_id} style={{ padding: "14px 18px", borderBottom: i < a.length - 1 ? "1px solid var(--line-soft)" : "none", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                   <div style={{ flex: 1, minWidth: 220 }}>
-                    <div style={{ fontSize: 14.5, color: "var(--fg)" }}>{s.agent}</div>
+                    <div style={{ fontSize: 14.5, color: "var(--fg)" }}>{s.agent}{s.session_id === selectedSession && " · Linked session"}</div>
                     <div className="mono" style={{ fontSize: 12, color: "var(--fg-3)", marginTop: 3 }}>{s.branch ?? "no branch"} · {(s.models ?? []).join(", ") || "model unknown"}</div>
                   </div>
                   <span className="mono" style={{ fontSize: 12.5, color: "var(--fg-3)" }}>

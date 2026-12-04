@@ -5,7 +5,7 @@
 import type { Request, RequestHandler, Router } from 'express';
 import type { Permission } from '../middleware/adminAuth.js';
 import { breaker } from '../services/breaker/index.js';
-import { getSettings, saveSettings, listTrips, getTrip, decideTrip, reopenTrip, type TripStatus } from '../services/breaker/repo.js';
+import { getSettings, saveSettings, listTrips, getTrip, decideTrip, reopenTrip, reviewFlag, type TripStatus } from '../services/breaker/repo.js';
 import { DEFAULT_SETTINGS, type Settings } from '../services/breaker/types.js';
 
 export interface RouteHelpers {
@@ -28,6 +28,17 @@ export function registerBreakerRoutes(router: Router, { endpoint, fail, audit, l
   }));
 
   router.get('/breaker/trips/:id', ...endpoint('spend:read', async (req, org) => owned(org, String(req.params.id))));
+
+  router.patch('/breaker/trips/:id/review', ...endpoint('approvals:decide', async (req, org) => {
+    const id = String(req.params.id);
+    const before = await owned(org, id);
+    const expected = req.body?.expected_behavior;
+    if (typeof expected !== 'boolean') fail(400, 'expected_behavior must be a boolean.');
+    if (!await reviewFlag(org, id, expected)) fail(409, 'Only alert-only trips can be reviewed.');
+    audit(req, org, 'breaker.review', 'breaker_trip', id,
+      { expected_behavior: before.expected_behavior }, { expected_behavior: expected });
+    return { expected_behavior: expected };
+  }));
 
   for (const [verb, status] of [['resume', 'resumed'], ['kill', 'killed']] as const) {
     router.post(`/breaker/trips/:id/${verb}`, ...endpoint('approvals:decide', async (req, org) => {

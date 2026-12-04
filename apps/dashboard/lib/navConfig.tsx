@@ -107,4 +107,5 @@ export const SECTION_META: Record<string, { title: string; kicker: string; desc:
   "/team": { title: "Team", kicker: "Workspace", desc: "Members, roles, and per-member spend." },
   "/settings": { title: "Settings", kicker: "Workspace", desc: "Everything about how this workspace is configured." },
   "/onboarding": { title: "Get started", kicker: "Setup", desc: "From zero to your first real request." },
+  "/demo": { title: "Breaker demo", kicker: "Activity", desc: "Watch the gateway isolate a runaway agent." },
 };

@@ -27,10 +27,10 @@ $env:TOKENISTT_API_URL='http://localhost:3100'; $env:TOKENISTT_ADMIN_SECRET='dem
 tokenistt breaker watch
 ```
 
-Open <http://localhost:3101/runs> and click **Skip** on the welcome tour. Keep terminal 3 free for the agents.
+Open <http://127.0.0.1:3101/demo> and click **Run breaker demo**. Both runs share one key. The timeline shows the stuck request being blocked and the healthy run completing afterward. Choose **Resume** or **Kill** and open the linked breaker incident to show the recorded decision. Use **Connect your tool** to create a key, see a test trace, or verify traffic from your own tool.
 These environment variables apply to that terminal only; your saved CLI login is not changed.
 
-## The 4-minute segment
+## Optional terminal walkthrough
 
 1. **Problem (30 s).** "An agent that gets stuck keeps calling the model until somebody notices."
 2. **Two agents, one key (60 s).** Terminal 3: `npm run demo:agent`. One makes progress, one repeats a failing test.
