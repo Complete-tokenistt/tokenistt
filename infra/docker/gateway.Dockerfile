@@ -18,5 +18,5 @@ COPY --from=build /repo/apps/gateway/package.json ./apps/gateway/
 WORKDIR /repo/apps/gateway
 RUN mkdir -p /app/gateway_data
 EXPOSE 3000
-HEALTHCHECK --interval=15s --timeout=3s CMD wget -qO- http://localhost:3000/health || exit 1
+HEALTHCHECK --interval=15s --timeout=10s CMD wget -qO- http://localhost:3000/ready || exit 1
 CMD ["node", "dist/server.js"]

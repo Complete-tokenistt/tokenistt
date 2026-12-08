@@ -30,6 +30,7 @@ export const ROUTES: RouteDoc[] = [
 
   // ── Platform ───────────────────────────────────────────────────────────────
   { method: 'get', path: '/health', tag: 'Platform', auth: 'none', summary: 'Liveness + database status.' },
+  { method: 'get', path: '/ready', tag: 'Platform', auth: 'none', summary: 'Readiness. Returns 503 when configured Postgres or required Redis is unavailable.' },
   { method: 'get', path: '/metrics', tag: 'Platform', auth: 'none', summary: 'Prometheus metrics (METRICS_TOKEN bearer, or private network in production).' },
   { method: 'get', path: '/v1/openapi.json', tag: 'Platform', auth: 'none', summary: 'This document.' },
   { method: 'post', path: '/v1/webhooks/connectors/{id}', tag: 'Connectors', auth: 'signature', summary: 'Inbound connector webhook; authenticated by HMAC signature (or GitLab token).' },

@@ -35,10 +35,10 @@ import {
 }                                                   from './db/auth.js';
 import { logTransaction }                           from './db/transactionLogger.js';
 import { checkDbConnection, closePool, getPool }    from './db/pool.js';
-import { waitForRedis }                            from './services/redis.js';
+import { getRedisClient, waitForRedis }             from './services/redis.js';
 import { startAuditDrainScheduler, stopAuditDrainScheduler } from './services/auditLogger.js';
 import { handleStreamingCompletion, streamsNatively, writeSyntheticStream } from './services/streaming.js';
-import { checkPolicies }                            from './db/policies.js';
+import { checkPolicies, migratePolicies }           from './db/policies.js';
 import { enforceBudgets }                          from './services/budgetEngine.js';
 import { resolveAttribution }                      from './services/workspaceResolver.js';
 import { resolveRoute }                            from './services/routingEngine.js';
@@ -208,15 +208,22 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 
 app.get('/health', async (_req: Request, res: Response) => {
   const dbConnected = process.env.DATABASE_URL
-    ? await checkDbConnection().catch(() => false)
+    ? await checkDbConnection()
     : null;
 
   res.json({
-    status:    'healthy',
+    status:    dbConnected === false ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     providers: gateway.getAvailableProviders(),
     database:  dbConnected === null ? 'not configured (open mode)' : dbConnected ? 'connected' : 'unreachable',
   });
+});
+
+app.get('/ready', async (_req: Request, res: Response) => {
+  const database = process.env.DATABASE_URL ? await checkDbConnection() : null;
+  const redis = process.env.REDIS_REQUIRED === 'true' ? getRedisClient()?.status === 'ready' : null;
+  const ready = database !== false && redis !== false;
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', database, redis });
 });
 
 app.get('/v1/models', (_req: Request, res: Response) => {
@@ -682,7 +689,7 @@ const server = app.listen(PORT, async () => {
   }
 
   if (process.env.DATABASE_URL) {
-    await checkDbConnection();
+    if (await checkDbConnection()) await migratePolicies();
     await loadPricingFromDb();
     await ensurePartitionsAhead(3);
     startPartitionMaintenanceScheduler();

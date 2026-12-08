@@ -9,7 +9,6 @@
  * Optional:          DB_POOL_MAX (default 10)
  */
 import pg from 'pg';
-import { migratePolicies } from './policies.js';
 
 const { Pool } = pg;
 
@@ -64,18 +63,17 @@ export async function closePool(): Promise<void> {
   }
 }
 
-/** Quick connectivity check — call at startup. */
+/** Check connectivity without writing to the database or running migrations. */
 export async function checkDbConnection(): Promise<boolean> {
+  let client: pg.PoolClient | undefined;
   try {
-    const pool = getPool();
-    const client = await pool.connect();
-    await client.query('SELECT 1');
+    client = await getPool().connect();
+    const probe = { text: 'SELECT 1', query_timeout: 2_000 };
+    await client.query(probe);
     client.release();
-    console.log('[DB Pool] Postgres connection OK.');
-    await migratePolicies();
     return true;
-  } catch (err: any) {
-    console.error('[DB Pool] Postgres connection failed:', err.message);
+  } catch {
+    client?.release(true);
     return false;
   }
 }
