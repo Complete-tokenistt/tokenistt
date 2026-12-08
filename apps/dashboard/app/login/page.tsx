@@ -13,8 +13,8 @@ function LoginForm() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/auth/register", { signal: controller.signal })
-      .then(async response => response.ok && Boolean((await response.json()).available))
+    fetch("/api/auth/setup-status", { signal: controller.signal })
+      .then(async response => response.ok && Boolean((await response.json()).needsSetup))
       .then(setAvailable).catch(() => {});
     return () => controller.abort();
   }, []);
@@ -29,7 +29,7 @@ function LoginForm() {
     try {
       const response = await fetch(setup ? "/api/auth/register" : "/api/auth/login", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(setup ? { ...credentials, orgName: String(data.get("workspace")).trim() } : credentials),
+        body: JSON.stringify(setup ? { ...credentials, orgName: String(data.get("workspace")).trim(), setupToken: String(data.get("setupToken")) } : credentials),
       });
       const result = await response.json();
       if (!response.ok) {
@@ -53,6 +53,7 @@ function LoginForm() {
     <p>{setup ? "Create the first owner account to connect your AI applications." : "Open your workspace to monitor AI usage, costs, and controls."}</p>
     <form onSubmit={submit}>
       {setup && <label className="dash-setup-field">Workspace name<input className="dash-input" name="workspace" required autoComplete="organization" /></label>}
+      {setup && <label className="dash-setup-field">Setup token<input className="dash-input" name="setupToken" type="password" required autoComplete="off" /></label>}
       <label className="dash-setup-field">Email<input className="dash-input" name="email" type="email" required autoComplete="username" /></label>
       <label className="dash-setup-field">Password<input className="dash-input" name="password" type="password" minLength={setup ? 8 : undefined} required autoComplete={setup ? "new-password" : "current-password"} /></label>
       {error && <p role="alert">{error}</p>}
