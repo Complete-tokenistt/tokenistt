@@ -7,7 +7,8 @@ const { TOKENISTT_VIRTUAL_KEY: key, DEMO_COOKIE_SECRET: secret } = process.env;
 if (!key || !secret || secret.length < 32) throw new Error('Set TOKENISTT_VIRTUAL_KEY and a DEMO_COOKIE_SECRET of at least 32 characters.');
 const gateway = (process.env.GATEWAY_URL ?? 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const port = Number(process.env.DEMO_PORT ?? 3090);
-const model = 'openai:gpt-4o-mini';
+const mock = process.env.DEMO_MOCK === '1';
+const model = mock ? 'mock:echo' : 'openai:gpt-4o-mini';
 const topics = ['pricing', 'features', 'integrations', 'support', 'off_topic', 'other'];
 const messageLimit = 12;
 const globalLimit = 120;
@@ -76,6 +77,7 @@ async function completion(visitor, state, messages, classifier = false) {
 
 function view(visitor, state) {
   return {
+    mock,
     visitor, stage: state?.stage ?? 'visitor',
     chatCost: state?.chatCost ?? 0, overhead: state?.overhead ?? 0, unpriced: state?.unpriced ?? 0,
     canConvert: Boolean(state?.hadChat), remaining: Math.min(globalLimit - totalMessages, messageLimit - (state?.messages ?? 0)),
@@ -126,18 +128,29 @@ const server = createServer(async (req, res) => {
       state.busy = locked = true;
       totalMessages++;
       state.messages++;
-      const reply = await completion(visitor, state, [
+      const modelReply = await completion(visitor, state, [
         { role: 'system', content: 'You answer questions about Relay Desk, a fictional shared support inbox. It has assignments, saved replies and Slack notifications. Free trial is 14 days. Pro costs $29/month. Keep replies concise and do not request personal details.' },
         { role: 'user', content: message },
       ]);
       state.hadChat = true;
+      const mockTopic = /pric|cost|\bpro\b|trial/i.test(message) ? 'pricing'
+        : /slack|integrat/i.test(message) ? 'integrations'
+        : /assign|repl|feature/i.test(message) ? 'features' : 'other';
+      const previewReplies = {
+        pricing: 'You can try Relay Desk free for 14 days. Pro is $29 per month.',
+        integrations: 'Relay Desk can send Slack notifications when your team needs to follow up.',
+        features: 'Relay Desk combines a shared inbox, conversation assignments, and saved replies.',
+        other: 'I can help with Relay Desk pricing, shared inbox features, and Slack notifications.',
+      };
+      const reply = mock ? previewReplies[mockTopic] : modelReply;
       let topic;
       try {
         const label = await completion(visitor, state, [
           { role: 'system', content: 'Classify the following message. Return only one exact label: ' + topics.join(', ') + '.' },
-          { role: 'user', content: message },
+          { role: 'user', content: mock ? mockTopic : message },
         ], true);
-        topic = topics.includes(label) ? label : 'other';
+        const candidate = mock ? label.replace(/^mock reply: /, '') : label;
+        topic = topics.includes(candidate) ? candidate : 'other';
         await api('journey/topic', { session_id: state.session, topic }, {}, true);
       } catch {
         topic = undefined;
