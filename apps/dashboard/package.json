@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/benchmark.test.ts",
+    "test:invitations": "tsx --test tests/invitations.test.ts",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:integration": "tsx --test tests/tenant-isolation.test.ts"

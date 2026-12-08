@@ -80,7 +80,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     }
   }
 
-  if (safePathname === "/login") {
+  if (safePathname === "/login" || safePathname === "/invite") {
     return (
       <DashboardContext.Provider value={{
         workspace: WORKSPACE,
