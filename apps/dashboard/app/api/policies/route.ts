@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     const { rows } = await pool.query(`
       SELECT id::text, public_id::text, name, description, is_enabled, conditions, actions, created_at, updated_at
       FROM policies
-      WHERE organization_id IS NULL OR organization_id = $1
+      WHERE organization_id = $1
       ORDER BY created_at DESC
     `, [session.orgId]);
     return NextResponse.json(rows);
@@ -89,7 +89,7 @@ export async function PUT(req: NextRequest) {
         conditions = COALESCE($5, conditions),
         actions = COALESCE($6, actions),
         updated_at = now()
-      WHERE public_id = $1 AND (organization_id IS NULL OR organization_id = $7)
+      WHERE public_id = $1 AND organization_id = $7
       RETURNING id::text, public_id::text, name, description, is_enabled, conditions, actions, created_at, updated_at
     `, [
       public_id,
@@ -131,7 +131,7 @@ export async function DELETE(req: NextRequest) {
     const pool = getPool();
     const { rowCount } = await pool.query(`
       DELETE FROM policies
-      WHERE public_id = $1 AND (organization_id IS NULL OR organization_id = $2)
+      WHERE public_id = $1 AND organization_id = $2
     `, [public_id, session.orgId]);
 
     if (rowCount === 0) {

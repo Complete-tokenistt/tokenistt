@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:integration": "tsx --test tests/tenant-isolation.test.ts"
   },
   "dependencies": {
     "@tokenistt/sdk": "*",
