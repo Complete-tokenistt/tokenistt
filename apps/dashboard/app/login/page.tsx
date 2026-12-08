@@ -72,7 +72,7 @@ function LoginForm() {
       }
 
       // Hard redirect so middleware and server cookies apply fresh
-      window.location.href = nextUrl;
+      window.location.href = needsSetup && nextUrl === "/" ? "/onboarding" : nextUrl;
     } catch (err: any) {
       setError(err.message || "Failed to communicate with authentication service.");
       setLoading(false);
