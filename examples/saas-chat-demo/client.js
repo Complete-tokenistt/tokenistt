@@ -3,12 +3,49 @@ const el = id => document.getElementById(id);
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
 let state;
 let busy = false;
+const panel = el('chat-panel');
+const launcher = el('chat-launcher');
+let returnFocus = launcher;
+
+function openChat(trigger) {
+  returnFocus = trigger;
+  panel.hidden = false;
+  launcher.setAttribute('aria-expanded', 'true');
+  el('message').focus();
+}
+
+function closeChat() {
+  panel.hidden = true;
+  launcher.setAttribute('aria-expanded', 'false');
+  returnFocus.focus();
+}
+
+document.querySelectorAll('[data-open-chat]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (button === launcher && !panel.hidden) closeChat();
+    else openChat(button);
+  });
+});
+el('close-chat').addEventListener('click', closeChat);
+panel.addEventListener('keydown', event => { if (event.key === 'Escape') closeChat(); });
+document.querySelectorAll('.chip').forEach(button => {
+  button.addEventListener('click', () => {
+    el('message').value = button.textContent;
+    el('message').focus();
+  });
+});
 
 function render() {
   el('send').disabled = busy || !state?.remaining;
   el('trial-button').disabled = busy || !state?.canConvert || state.stage !== 'visitor';
   el('upgrade').disabled = busy || state?.stage !== 'lead';
   if (!state) return;
+  el('chat-mode').textContent = state.mock ? 'Local preview · mock model' : 'Product and pricing questions';
+  el('trial-hint').textContent = {
+    visitor: state.canConvert ? 'Your demo trial is ready to start.' : 'Open the chat and send a message to activate the demo trial flow.',
+    lead: 'Your trial is active. You can upgrade when you are ready.',
+    customer: 'Your Pro upgrade is active. No payment was collected.',
+  }[state.stage];
   el('chat-cost').textContent = usd.format(state.chatCost);
   el('overhead').textContent = usd.format(state.overhead);
   for (const field of ['unpriced', 'stage', 'visitor', 'remaining']) el(field).textContent = state[field];

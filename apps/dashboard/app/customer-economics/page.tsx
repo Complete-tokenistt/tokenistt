@@ -24,26 +24,57 @@ type Topic = { topic: string; conversations: number; cost: number; leads: number
 type Person = { id: string; visitors: number; cost: number; unpriced: number; first_seen: string };
 type Event = { event_id: string; at: string; kind: "call" | "lead" | "customer"; visitor: string | null; detail: string; cost: number | null; unpriced: boolean };
 type Report<T> = { data: T };
-type Result<T> = { data?: T; error?: string };
+type Result<T> = { data?: T; error?: string; updatedAt?: string };
 
 const PAGE_SIZE = 25;
+const REFRESH_MS = 3000;
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 1 });
 const money = (cost: number | null) => cost === null ? "n/a" : usd.format(cost);
 const share = (value: number | null) => value === null ? "n/a" : percent.format(value);
 const conversion = (count: number, total: number) => `${share(count / total)} (${count}/${total})`;
 
-function useReport<T>(path: string | null): Result<T> {
+function useReport<T>(path: string | null, revision: number): Result<T> {
   const [result, setResult] = useState<Result<T> & { path: string }>({ path: "" });
   useEffect(() => {
     if (!path) return;
-    let active = true;
-    gatewayFetch<Report<T>>(path).then(
-      ({ data }) => { if (active) setResult({ path, data }); },
-      (error: Error) => { if (active) setResult({ path, error: error.message }); },
-    );
-    return () => { active = false; };
-  }, [path]);
+    const controller = new AbortController();
+    let timer: number | undefined;
+    let pending = false;
+
+    async function refresh() {
+      if (!path || pending || document.hidden || controller.signal.aborted) return;
+      pending = true;
+      try {
+        const { data } = await gatewayFetch<Report<T>>(path, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setResult({ path, data, updatedAt: new Date().toISOString() });
+      } catch (error) {
+        if (!controller.signal.aborted) setResult(previous => ({
+          ...(previous.path === path ? previous : { path }),
+          error: error instanceof Error ? error.message : "Could not refresh report",
+        }));
+      } finally {
+        pending = false;
+        if (!controller.signal.aborted && !document.hidden) timer = window.setTimeout(refresh, REFRESH_MS);
+      }
+    }
+
+    function onVisibilityChange() {
+      window.clearTimeout(timer);
+      if (!document.hidden) void refresh();
+    }
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    void refresh();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [path, revision]);
   return path === result.path ? result : {};
 }
 
@@ -56,15 +87,15 @@ function Paging({ offset, length, setOffset }: { offset: number; length: number;
 
 export default function CustomerEconomicsPage() {
   const [liveOnly, setLiveOnly] = useState(false);
-  const [until, setUntil] = useState(() => new Date().toISOString());
+  const [revision, setRevision] = useState(0);
   const [offset, setOffset] = useState(0);
   const [timelineOffset, setTimelineOffset] = useState(0);
   const [person, setPerson] = useState<string | null>(null);
-  const query = `until=${encodeURIComponent(until)}&live_only=${liveOnly}`;
-  const summary = useReport<Summary>(`journey/summary?${query}`);
-  const topics = useReport<Topic[]>(`journey/topics?${query}`);
-  const people = useReport<Person[]>(`journey/people?${query}&limit=${PAGE_SIZE}&offset=${offset}`);
-  const timeline = useReport<Event[]>(person ? `journey/people/${encodeURIComponent(person)}?${query}&limit=${PAGE_SIZE}&offset=${timelineOffset}` : null);
+  const query = `live_only=${liveOnly}`;
+  const summary = useReport<Summary>(`journey/summary?${query}`, revision);
+  const topics = useReport<Topic[]>(`journey/topics?${query}`, revision);
+  const people = useReport<Person[]>(`journey/people?${query}&limit=${PAGE_SIZE}&offset=${offset}`, revision);
+  const timeline = useReport<Event[]>(person ? `journey/people/${encodeURIComponent(person)}?${query}&limit=${PAGE_SIZE}&offset=${timelineOffset}` : null, revision);
   const totals = summary.data;
 
   return <>
@@ -76,9 +107,13 @@ export default function CustomerEconomicsPage() {
           setOffset(0);
           setPerson(null);
         }} /> Live traffic only</label>
-        <button className="btn" onClick={() => setUntil(new Date().toISOString())}>Refresh</button>
+        <button className="btn" onClick={() => setRevision(value => value + 1)}>Refresh</button>
       </div>}>
       <StateNote loading={!totals && !summary.error} error={summary.error ?? null} />
+      {summary.updatedAt && <p className={styles.note}>
+        {summary.error ? "Last successful update" : "Auto-refresh every 3 seconds · Last updated"}{" "}
+        <time dateTime={summary.updatedAt}>{new Date(summary.updatedAt).toLocaleTimeString()}</time>
+      </p>}
       {totals && <>
         <div className={styles.flags}>
           {totals.includes_simulated && <Badge tone="warning">Includes simulated traffic</Badge>}
