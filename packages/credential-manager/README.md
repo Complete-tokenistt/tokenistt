@@ -12,14 +12,14 @@ downtime**, and are **isolated per tenant** (orgs never share keys).
 | **HashiCorp Vault or AWS KMS** | `src/backends/vault.ts` (Transit) / `src/backends/kms.ts` (KMS); selectable via `CRED_BACKEND` |
 | **Encrypt at rest (`sk-ant-api03-…`)** | `src/service.ts` encrypts before storing; only opaque ciphertext is persisted (`data/credentials.json`) |
 | **Rotation without downtime** | `rotate()` appends a new version + flips active; prior versions retained for gateway fallback; `rotateRoot()` rotates the Vault/KMS root key |
-| **Multi-tenant isolation** | Per-org crypto key (Vault `tokenistt-<orgId>` / KMS key per org / HKDF-derived local key) + strict `orgId` validation on every route |
+| **Organization namespaces** | Per-org crypto key (Vault `tokenistt-<orgId>` / KMS key per org / HKDF-derived local key) and organization identifier validation |
 
 ## Run
 
 ```bash
-cd credential-manager
-npm install
-cp .env.example .env
+cd packages/credential-manager
+export CRED_SERVICE_TOKEN=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")
+export MASTER_KEY=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 
 # Dev (no Vault/KMS needed — AES-256-GCM, local master key):
 CRED_BACKEND=local npm start
@@ -33,29 +33,32 @@ CRED_BACKEND=kms AWS_REGION=us-east-1 AWS_KMS_KEY_ARN_PREFIX=arn:aws:kms:...:key
 
 ## API
 
-All routes are org-scoped; `orgId` is validated and never crossed.
+Every credential route requires `Authorization: Bearer $CRED_SERVICE_TOKEN`. The token grants
+operator access across organization namespaces. Give it only to trusted backend services.
 
 ```bash
 # Store a customer's Anthropic key for org "acme"
 curl -X POST localhost:4000/v1/credentials \
+  -H "Authorization: Bearer $CRED_SERVICE_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"orgId":"acme","provider":"anthropic","apiKey":"sk-ant-api03-xxxx"}'
 
 # Retrieve the active (decrypted) key — for the gateway, on a trusted network
-curl localhost:4000/v1/credentials/acme/anthropic
+curl -H "Authorization: Bearer $CRED_SERVICE_TOKEN" localhost:4000/v1/credentials/acme/anthropic
 
 # List versions (metadata only, no plaintext)
-curl localhost:4000/v1/credentials/acme/anthropic/versions
+curl -H "Authorization: Bearer $CRED_SERVICE_TOKEN" localhost:4000/v1/credentials/acme/anthropic/versions
 
 # Rotate the provider key (keeps old versions)
 curl -X POST localhost:4000/v1/credentials/acme/anthropic/rotate \
+  -H "Authorization: Bearer $CRED_SERVICE_TOKEN" \
   -H 'content-type: application/json' -d '{"apiKey":"sk-ant-api03-NEWxxxx"}'
 
 # Rotate the root key (Vault transit / KMS key rotation) — transparent to blobs
-curl -X POST localhost:4000/v1/credentials/acme/rotate-root
+curl -X POST -H "Authorization: Bearer $CRED_SERVICE_TOKEN" localhost:4000/v1/credentials/acme/rotate-root
 
 # Delete
-curl -X DELETE localhost:4000/v1/credentials/acme/anthropic
+curl -X DELETE -H "Authorization: Bearer $CRED_SERVICE_TOKEN" localhost:4000/v1/credentials/acme/anthropic
 ```
 
 ## Security notes
@@ -67,9 +70,9 @@ curl -X DELETE localhost:4000/v1/credentials/acme/anthropic
   vault itself via per-org keys/policies.
 - **Rotation:** the gateway should read the active version and fall back to the
   previous version if a call fails — this gives zero-downtime rotation.
-- **Transport:** this service must run on a private network (mTLS / service
-  mesh). The `GET active` endpoint returns the plaintext key for the gateway;
-  do not expose it publicly.
+- **Transport:** the service binds to loopback by default. Set `CRED_BIND_HOST`
+  only on a private service network with authenticated TLS. The active-key
+  endpoint returns plaintext for the gateway and sets `Cache-Control: no-store`.
 - **Backend is fixed per environment:** the stored ciphertext is backend-specific
   (Vault vs KMS vs local) — don't switch backends on existing data.
 - The `local` backend is **dev-only**; use `vault` or `kms` in production.
