@@ -149,6 +149,22 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     assert.equal(proj.json.team_id, team.json.id);
   });
 
+  it('resource creation only accepts references owned by the caller organization', async () => {
+    const ownerA = jwt(orgA, 'owner');
+    const ownerB = jwt(orgB, 'owner');
+    const ws = await call('POST', '/workspaces', { token: ownerB, body: { name: 'Foreign workspace', cost_center: 'FOREIGN' } });
+    assert.equal(ws.status, 201);
+    const team = await call('POST', '/teams', { token: ownerB, body: { name: 'Foreign team', slug: 'foreign-team' } });
+    assert.equal(team.status, 201);
+    assert.equal((await call('POST', '/keys', { token: ownerA, body: { name: 'foreign key', workspace_id: ws.json.id } })).status, 404);
+    assert.equal((await call('POST', '/provider-keys', { token: ownerA, body: { workspace_id: ws.json.id, provider: 'openai', api_key: 'fixture-provider-key' } })).status, 404);
+    assert.equal((await call('POST', '/projects', { token: ownerA, body: { name: 'Foreign project', slug: 'foreign-project', team_id: team.json.id } })).status, 404);
+    assert.equal((await call('POST', '/budgets', { token: ownerA, body: { scope_type: 'organization', scope_id: orgB, cap_usd: 10 } })).status, 404);
+    assert.equal((await call('POST', '/budgets', { token: ownerA, body: { scope_type: 'team', scope_id: team.json.id, cap_usd: 10 } })).status, 404);
+    assert.equal((await call('POST', '/keys', { token: ownerB, body: { name: 'usable key', workspace_id: ws.json.id } })).status, 201);
+    assert.equal((await call('POST', '/budgets', { token: ownerB, body: { scope_type: 'team', scope_id: team.json.id, cap_usd: 10 } })).status, 201);
+  });
+
   it('approvals: only authorised roles decide; cross-org and double decisions are refused', async () => {
     const pool = getPool();
     const vk = (await pool.query(`INSERT INTO virtual_keys (organization_id, name, key_prefix, key_hash) VALUES ($1,'a','p','h') RETURNING id`, [orgA])).rows[0].id;
