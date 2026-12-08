@@ -6,7 +6,6 @@ import type { ExpenseProvider, OrgConfig } from "./types";
 export const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 export const SCAN_CRON = process.env.SCAN_CRON || "0 6 * * *";
 export const PERIOD_DAYS = Number(process.env.SHADOW_AI_PERIOD_DAYS || 30);
-export const DASHBOARD_URL = process.env.DASHBOARD_URL || "";
 export const GATEWAY_URL = process.env.GATEWAY_URL || "";
 
 export const ORGS: OrgConfig[] = parseOrgs(process.env.SCANNER_ORGS);
