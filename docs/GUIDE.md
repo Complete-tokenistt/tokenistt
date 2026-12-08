@@ -82,6 +82,11 @@ curl http://localhost:3000/v1/chat/completions \
 this works with no provider keys. The response carries its cost in the `x-tokenistt-cost` header and in `_tokenistt` in the
 body, and the request appears under **Request history**.
 
+In JWT mode, an owner can open **Team**, choose a role, and create a one-time invitation link for a teammate.
+Share the link privately. It expires after 24 hours and a replacement invalidates the previous link. The teammate
+uses the link to set a password and then signs in with the invited email. One email has one sign-in per installation.
+Administrators can invite developers, finance users and viewers. Owners can also invite administrators.
+
 ## 3. Send real traffic
 
 1. **Add a provider key.** Either put it in `.env` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`,
