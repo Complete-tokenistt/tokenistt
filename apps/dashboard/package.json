@@ -13,7 +13,7 @@
   "dependencies": {
     "@tokenistt/sdk": "*",
     "@tanstack/react-table": "^8.21.3",
-    "next": "^15.5.28",
+    "next": "^15.5.29",
     "pdf-parse": "1.1.4",
     "pg": "^8.23.1",
     "react": "^19.2.7",
