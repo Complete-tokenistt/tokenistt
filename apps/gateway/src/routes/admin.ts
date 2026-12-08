@@ -78,7 +78,7 @@ adminRouter.get('/virtual-keys', async (req: Request, res: Response) => {
         vk.last_used_at,
         vk.created_at
       FROM virtual_keys vk
-      LEFT JOIN workspaces ws ON ws.id = vk.workspace_id
+      LEFT JOIN workspaces ws ON ws.id = vk.workspace_id AND ws.organization_id = vk.organization_id
     `;
     const params: any[] = [];
     if (orgId) {
@@ -146,7 +146,11 @@ adminRouter.post('/virtual-keys', async (req: Request, res: Response) => {
         allowed_providers,
         status,
         metadata
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9)
+      )
+      SELECT $1, w.id, $3, $4, $5, $6, $7, $8, 'active', $9
+      FROM (VALUES ($2::text)) AS requested(workspace_id)
+      LEFT JOIN workspaces w ON w.id::text = requested.workspace_id AND w.organization_id = $1
+      WHERE requested.workspace_id IS NULL OR w.id IS NOT NULL
       RETURNING id::text, public_id::text, name, key_prefix, budget_cap_usd::text, status, created_at
       `,
       [
@@ -161,6 +165,11 @@ adminRouter.post('/virtual-keys', async (req: Request, res: Response) => {
         JSON.stringify(metadata),
       ]
     );
+
+    if (!rows.length) {
+      res.status(404).json({ error: { message: 'Workspace not found' } });
+      return;
+    }
 
     res.json({
       success: true,

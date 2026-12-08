@@ -10,7 +10,7 @@ import { getPool } from '../db/pool.js';
 import { adminAuth, requirePermission, orgScope, type Permission } from '../middleware/adminAuth.js';
 import { logAdminAction } from '../services/auditLogger.js';
 import { generateVirtualKey } from '../services/keyManager.js';
-import { addProviderKey } from '../services/byok.js';
+import { addProviderKey, WorkspaceNotFoundError } from '../services/byok.js';
 import { decideApproval, listApprovals, type ApprovalStatus } from '../services/approvals.js';
 import { clearRoutingCache, ruleMatches, rankTargets, type RoutingRule } from '../services/routingEngine.js';
 import { resolvePricing, calculateCost, getAvailableModels } from '../services/pricing.js';
@@ -48,6 +48,7 @@ function endpoint(permission: Permission, handler: Handler) {
       } catch (err: any) {
         if (err instanceof HttpError) return void res.status(err.status).json({ error: { message: err.message } });
         if (err instanceof ConnectorError) return void res.status(err.status).json({ error: { message: err.message } });
+        if (err instanceof WorkspaceNotFoundError) return void res.status(404).json({ error: { message: err.message } });
         if (err?.code === '23505') return void res.status(409).json({ error: { message: 'Already exists.' } });
         if (err?.code === '22P02' || err?.code === '23514' || err?.code === '23503') {
           return void res.status(400).json({ error: { message: `Invalid input: ${err.detail || err.message}` } });
@@ -88,21 +89,32 @@ const notFound = (row: unknown, what: string) => {
 
 const BUDGET_COLS = `public_id::text AS id, scope_type, scope_id::text, name, cap_usd::text, period,
   warn_threshold_pct::text, critical_threshold_pct::text, enforcement_mode, is_active, created_at`;
+const BUDGET_SCOPE_TABLES = {
+  organization: 'organizations',
+  team: 'teams',
+  project: 'projects',
+  virtual_key: 'virtual_keys',
+} as const;
 
 managementRouter.get('/budgets', ...endpoint('spend:read', async (_req, org) =>
   (await pool().query(`SELECT ${BUDGET_COLS} FROM budgets WHERE organization_id = $1 ORDER BY created_at DESC`, [org])).rows));
 
 managementRouter.post('/budgets', ...endpoint('budget:write', async (req, org) => {
   const b = req.body ?? {};
-  need(['organization', 'team', 'project', 'virtual_key'].includes(b.scope_type), 'scope_type must be organization|team|project|virtual_key');
+  need(typeof b.scope_type === 'string' && Object.hasOwn(BUDGET_SCOPE_TABLES, b.scope_type), 'scope_type must be organization|team|project|virtual_key');
   need(b.scope_id !== undefined && /^\d+$/.test(String(b.scope_id)), 'scope_id (numeric) is required');
   need(Number(b.cap_usd) >= 0.01, 'cap_usd must be at least 0.01 (budgets are stored to the cent)');
+  const scope = b.scope_type as keyof typeof BUDGET_SCOPE_TABLES;
+  const scopeTable = BUDGET_SCOPE_TABLES[scope];
+  const tenantColumn = scope === 'organization' ? 'id' : 'organization_id';
   const { rows } = await pool().query(
     `INSERT INTO budgets (organization_id, scope_type, scope_id, name, cap_usd, period, warn_threshold_pct, critical_threshold_pct, enforcement_mode)
-     VALUES ($1,$2,$3,$4,$5,COALESCE($6,'monthly'),COALESCE($7,80),COALESCE($8,90),COALESCE($9,'hard_cap'))
+     SELECT $1, $2, scoped.id, $4, $5, COALESCE($6,'monthly'), COALESCE($7,80), COALESCE($8,90), COALESCE($9,'hard_cap')
+     FROM ${scopeTable} scoped WHERE scoped.id = $3 AND scoped.${tenantColumn} = $1
      RETURNING ${BUDGET_COLS}`,
     [org, b.scope_type, b.scope_id, b.name ?? null, b.cap_usd, b.period ?? null, b.warn_threshold_pct ?? null,
      b.critical_threshold_pct ?? null, b.enforcement_mode ?? null]);
+  notFound(rows[0], 'Budget scope');
   audit(req, org, 'budget.create', 'budget', rows[0].id, undefined, rows[0]);
   return created(rows[0]);
 }));
@@ -435,9 +447,13 @@ managementRouter.post('/projects', ...endpoint('keys:write', async (req, org) =>
   need(b.name && /^[a-z0-9][a-z0-9-]*$/.test(b.slug ?? ''), 'name and a lowercase slug (a-z, 0-9, -) are required');
   const { rows } = await pool().query(
     `INSERT INTO projects (organization_id, team_id, name, slug, environment)
-     VALUES ($1,(SELECT id FROM teams WHERE organization_id = $1 AND id::text = $2),$3,$4,COALESCE($5,'production'))
+     SELECT $1, tm.id, $3, $4, COALESCE($5,'production')
+       FROM (VALUES ($2::text)) AS requested(team_id)
+       LEFT JOIN teams tm ON tm.id::text = requested.team_id AND tm.organization_id = $1
+       WHERE requested.team_id IS NULL OR tm.id IS NOT NULL
      RETURNING id::text, public_id::text AS public_id, team_id::text, name, slug, environment, created_at`,
     [org, b.team_id ? String(b.team_id) : null, b.name, b.slug, b.environment ?? null]);
+  notFound(rows[0], 'Team');
   audit(req, org, 'project.create', 'project', rows[0].public_id, undefined, rows[0]);
   return created(rows[0]);
 }));
@@ -492,10 +508,14 @@ managementRouter.post('/keys', ...endpoint('keys:write', async (req, org) => {
   const metadata = { rate_limit_per_minute: b.rateLimitPerMinute ?? 100, enforcement_mode: b.enforcementMode ?? 'hard_cap' };
   const { rows } = await pool().query(
     `INSERT INTO virtual_keys (organization_id, workspace_id, name, key_prefix, key_hash, budget_cap_usd, budget_period, allowed_providers, status, metadata)
-     VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7,'monthly'),$8,'active',$9)
+     SELECT $1, w.id, $3, $4, $5, $6, COALESCE($7,'monthly'), $8, 'active', $9
+       FROM (VALUES ($2::text)) AS requested(workspace_id)
+       LEFT JOIN workspaces w ON w.id::text = requested.workspace_id AND w.organization_id = $1
+       WHERE requested.workspace_id IS NULL OR w.id IS NOT NULL
      RETURNING public_id::text AS id, name, key_prefix, budget_cap_usd::text, budget_period, allowed_providers, status, created_at`,
     [org, b.workspace_id ?? null, b.name, keyInfo.keyPrefix, keyInfo.keyHash, cap ?? null, b.budgetPeriod ?? null,
      b.provider ? [String(b.provider).toLowerCase()] : [], JSON.stringify(metadata)]);
+  notFound(rows[0], 'Workspace');
   audit(req, org, 'key.create', 'virtual_key', rows[0].id, undefined, rows[0]);
   // The raw token is shown exactly once and never stored.
   return created({ ...rows[0], token: keyInfo.rawToken });
@@ -505,7 +525,7 @@ managementRouter.get('/keys', ...endpoint('spend:read', async (_req, org) =>
   (await pool().query(
     // last_used_at on the row is not maintained on the hot path; derive it from the ledger instead.
     `SELECT vk.public_id::text AS id, vk.name, vk.key_prefix, vk.status, vk.budget_cap_usd::text, vk.budget_period, vk.allowed_providers,
-            (SELECT max(t.created_at) FROM transactions t WHERE t.virtual_key_id = vk.id) AS last_used_at, vk.created_at, vk.revoked_at
+            (SELECT max(t.created_at) FROM transactions t WHERE t.virtual_key_id = vk.id AND t.organization_id = vk.organization_id) AS last_used_at, vk.created_at, vk.revoked_at
        FROM virtual_keys vk WHERE vk.organization_id = $1 ORDER BY vk.created_at DESC`, [org])).rows));
 
 // Revoke (never hard-delete: the key's history stays attributable).
