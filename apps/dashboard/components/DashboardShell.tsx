@@ -16,7 +16,6 @@ import { buildTourSteps } from "@/lib/tourSteps";
 import { IconBell, IconHelp, IconMoon, IconRocket, IconSearch, IconSun } from "@/components/icons";
 
 const THEME_KEY = "tokenistt-dash-theme";
-const TOUR_SEEN_KEY = "tokenistt-dash-tour-seen";
 const WORKSPACE = "workspace";
 const FIRST_NAME = "there";
 
@@ -43,20 +42,13 @@ function getInitialTheme(): "light" | "dark" {
 
 export default function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const [tourOpen, setTourOpen] = useState(false);
   const pathname = usePathname();
 
   useEffect(() => {
-    window.localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (!window.localStorage.getItem(TOUR_SEEN_KEY)) {
-      const t = setTimeout(() => setTourOpen(true), 500);
-      return () => clearTimeout(t);
-    }
+    setTheme(getInitialTheme());
   }, []);
 
   const safePathname = pathname ?? "/";
@@ -112,7 +104,11 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
   }
 
   const meta = SECTION_META[safePathname] || SECTION_META["/"];
-  const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
+  function toggleTheme() {
+    const nextTheme = theme === "light" ? "dark" : "light";
+    setTheme(nextTheme);
+    window.localStorage.setItem(THEME_KEY, nextTheme);
+  }
 
   function notify(message: string) {
     const id = Date.now() + Math.random();
@@ -122,7 +118,6 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
   function closeTour() {
     setTourOpen(false);
-    window.localStorage.setItem(TOUR_SEEN_KEY, "true");
   }
 
   return (

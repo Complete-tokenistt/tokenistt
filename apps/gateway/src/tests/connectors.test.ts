@@ -4,7 +4,7 @@ import http from 'node:http';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { getConnector, listConnectorTypes, ConnectorError } from '../connectors/registry.js';
-import { assertSafeUrl, verifyHmac } from '../connectors/http.js';
+import { assertSafeUrl, httpJson, verifyHmac } from '../connectors/http.js';
 import { createConnector, runSync, ingestWebhook, deleteConnector } from '../services/connectorService.js';
 import { getPool } from '../db/pool.js';
 
@@ -24,6 +24,8 @@ before(async () => {
       const ok = (body: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
       const bad = req.headers.authorization?.includes('BAD') || req.headers.authorization === 'BAD';
       if (bad) { res.writeHead(401); return res.end('{"message":"Bad credentials"}'); }
+      if (url === '/redirect') { res.writeHead(302, { Location: '/user' }); return res.end(); }
+      if (url === '/private-fixture-error') { res.writeHead(500); return res.end('fixture-sensitive-response'); }
 
       if (url.startsWith('/user/repos') || url.startsWith('/orgs/acme/repos')) {
         const page = Number(/[?&]page=(\d+)/.exec(url)?.[1] ?? 1);
@@ -76,6 +78,17 @@ describe('catalogue', () => {
 });
 
 describe('pull connectors against fixture APIs', () => {
+  it('does not follow redirects or include upstream response content in errors', async () => {
+    const start = seen.length;
+    await assert.rejects(httpJson(`${base}/redirect`), /responded 302/);
+    assert.deepEqual(seen.slice(start).map((request) => request.url), ['/redirect']);
+    await assert.rejects(httpJson(`${base}/private-fixture-error`), (error: Error) => {
+      assert.match(error.message, /responded 500/);
+      assert.doesNotMatch(error.message, /fixture-sensitive-response/);
+      return true;
+    });
+  });
+
   it('github: paginates repos, adds org members, sends the bearer token', async () => {
     const gh = getConnector('github')!;
     await gh.authenticate(ctx({ token: 't0k', apiBase: base }));
@@ -169,6 +182,7 @@ describe('SSRF protection', () => {
       await assert.rejects(assertSafeUrl('https://169.254.169.254/latest/meta-data'), /private address/);
       await assert.rejects(assertSafeUrl('https://10.0.0.5'), /private address/);
       await assert.rejects(assertSafeUrl('https://[::1]/'), /private address/);
+      await assert.rejects(assertSafeUrl('https://[::ffff:c000:201]/'), /private address/);
       await assert.rejects(assertSafeUrl('https://user:pw@8.8.8.8/'), /Credentials in URLs/);
       await assert.doesNotReject(assertSafeUrl('https://8.8.8.8/'));
       await assert.rejects(assertSafeUrl('not a url'), ConnectorError);

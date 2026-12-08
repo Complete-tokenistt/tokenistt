@@ -16,7 +16,7 @@
 
 import { getPool } from './pool.js';
 import type { AuthContext } from './auth.js';
-import { incrementCachedBudget, adjustBudgetReservation } from '../services/redis.js';
+import { adjustBudgetReservation } from '../services/redis.js';
 import { emitTransactionEvent } from '../services/eventEmitter.js';
 import { upsertHourlyRollup } from '../services/hourlyRollup.js';
 import { enqueueTransaction } from './durableQueue.js';
@@ -185,26 +185,13 @@ export async function logTransaction(
       `${payload.durationMs}ms`
     );
 
-    if (payload.status === 'success' && payload.auth.rawToken) {
-      // Increment cached budget in Redis (ignore errors, fail-open)
-      incrementCachedBudget(payload.auth.rawToken, payload.costUsd).catch(() => {});
-      
-      // Reconcile atomic reservation with actual cost
-      if (payload.auth.budgetReservation) {
-        adjustBudgetReservation(
-          payload.auth.budgetReservation.token,
-          payload.auth.budgetReservation.estimated,
-          payload.costUsd,
-          payload.auth.budgetReservation.period
-        ).catch(() => {});
-      }
-    } else if (payload.auth.budgetReservation) {
-      // On failure or non-success, release full reservation
+    const reservation = payload.auth.budgetReservation;
+    if (reservation) {
       adjustBudgetReservation(
-        payload.auth.budgetReservation.token,
-        payload.auth.budgetReservation.estimated,
-        0,
-        payload.auth.budgetReservation.period
+        reservation.keyId,
+        reservation.estimated,
+        payload.status === 'success' ? payload.costUsd : 0,
+        reservation.period
       ).catch(() => {});
     }
 

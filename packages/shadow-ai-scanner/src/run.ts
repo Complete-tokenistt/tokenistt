@@ -1,7 +1,6 @@
 import { ORGS, PERIOD_DAYS } from "./config";
 import { scanOrg } from "./matcher";
 import { saveResult } from "./store";
-import { reportToDashboard } from "./reporter";
 
 // Runs the full scan across all configured orgs for the lookback window.
 export async function runScan(): Promise<void> {
@@ -24,6 +23,5 @@ export async function runScan(): Promise<void> {
         `expensed=$${result.totals.expensedUsd.toFixed(2)} ` +
         `trueCost=$${result.totals.trueCostUsd.toFixed(2)}`,
     );
-    await reportToDashboard(result.findings);
   }
 }
