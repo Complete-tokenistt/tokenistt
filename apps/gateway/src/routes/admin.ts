@@ -1,7 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { getPool } from '../db/pool.js';
-import { invalidateCachedVirtualKey } from '../services/redis.js';
 import { generateVirtualKey } from '../services/keyManager.js';
 import { encryptApiKey } from '../services/vault.js';
 
@@ -204,11 +203,6 @@ adminRouter.patch('/virtual-keys/:public_id', async (req: Request, res: Response
       return;
     }
 
-    // Invalidate Redis cache if prefix is known
-    if (rows[0].key_prefix) {
-      await invalidateCachedVirtualKey(rows[0].key_prefix);
-    }
-
     res.json({ success: true, virtual_key: rows[0] });
   } catch (err: any) {
     res.status(500).json({ error: { message: err.message } });
@@ -241,10 +235,6 @@ adminRouter.delete('/virtual-keys/:public_id', async (req: Request, res: Respons
     if (rows.length === 0) {
       res.status(404).json({ error: { message: 'Virtual key not found' } });
       return;
-    }
-
-    if (rows[0].key_prefix) {
-      await invalidateCachedVirtualKey(rows[0].key_prefix);
     }
 
     res.json({ success: true, message: 'Virtual key revoked', virtual_key: rows[0] });

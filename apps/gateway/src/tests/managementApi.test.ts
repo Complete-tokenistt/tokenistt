@@ -8,6 +8,7 @@ import { managementRouter } from '../routes/management.js';
 import { getPool } from '../db/pool.js';
 import { requestFingerprint, createApproval } from '../services/approvals.js';
 import { hashToken } from '../services/keyManager.js';
+import { authenticateRequest, AuthError } from '../db/auth.js';
 
 const hasDb = !!process.env.DATABASE_URL;
 const sfx = randomUUID().slice(0, 8);
@@ -233,6 +234,8 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     const dev = jwt(orgA, 'developer');
     const k = await call('POST', '/keys', { token: dev, body: { name: `rv-${sfx}` } });
     assert.equal(k.status, 201);
+    const authorization = `Bearer ${k.json.token}`;
+    assert.equal((await authenticateRequest(authorization)).organizationId, BigInt(orgA));
     const list = await call('GET', '/keys', { token: jwt(orgA, 'viewer') });
     const row = list.json.find((x: any) => x.id === k.json.id);
     assert.ok(row && row.status === 'active' && !JSON.stringify(list.json).includes(k.json.token), 'listed without secret');
@@ -240,6 +243,7 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: jwt(orgB, 'owner') })).status, 404);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: jwt(orgA, 'viewer') })).status, 403);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: dev })).status, 200);
+    await assert.rejects(authenticateRequest(authorization), AuthError);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: dev })).status, 404, 'already revoked');
     const after = await getPool().query(`SELECT status FROM virtual_keys WHERE public_id::text = $1`, [k.json.id]);
     assert.equal(after.rows[0].status, 'revoked');
