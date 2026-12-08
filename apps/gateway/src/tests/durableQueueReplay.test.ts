@@ -33,10 +33,10 @@ describe('durable queue replay', () => {
     await mod.drainQueue({ query: async (text: string, values: any[]) => { calls.push({ text, values }); return { rowCount: 1 }; } });
 
     assert.equal(calls.length, 1);
-    assert.match(calls[0].text, /team_id, project_id, environment, repo, ticket, sprint, feature, customer, employee/);
+    assert.match(calls[0].text, /team_id, project_id, environment, repo, ticket, sprint, feature, customer, employee, created_at/);
     assert.match(calls[0].text, /reasoning_tokens, cost_status, tokens_estimated/);
     const v = calls[0].values;
-    assert.deepEqual(v.slice(23), [7, 'COST_UNAVAILABLE', true, '5', '6', 'prod', 'org/repo', 'ABC-1', 's1', 'search', 'acme', 'sarah']);
+    assert.deepEqual(v.slice(23), [7, 'COST_UNAVAILABLE', true, '5', '6', 'prod', 'org/repo', 'ABC-1', 's1', 'search', 'acme', 'sarah', base.queuedAt]);
     // Fully drained: nothing left to retry.
     assert.equal(!existsSync(file) || readFileSync(file, 'utf-8').trim() === '', true);
   });
@@ -47,7 +47,7 @@ describe('durable queue replay', () => {
     await mod.drainQueue({ query: async (_t: string, values: any[]) => { calls.push({ values }); return { rowCount: 1 }; } });
 
     assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].values.slice(23), [0, 'ok', false, null, null, null, null, null, null, null, null, null]);
+    assert.deepEqual(calls[0].values.slice(23), [0, 'ok', false, null, null, null, null, null, null, null, null, null, base.queuedAt]);
   });
 
   it('keeps an entry for retry when the database is still down', async () => {
