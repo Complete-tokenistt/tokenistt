@@ -17,6 +17,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -173,6 +174,9 @@ export const transactions = pgTable('transactions', {
   projectCreated: index('ix_txn_project_created').on(t.projectTag, t.createdAt.desc())
     .where(sql`project_tag IS NOT NULL`),
   publicIdIdx: index('ix_txn_public_id').on(t.publicId),
+  journeyVisitor: index('idx_transactions_journey_visitor')
+    .on(t.organizationId, sql`(${t.metadata}->>'visitor')`)
+    .where(sql`${t.metadata}->>'visitor' IS NOT NULL`),
 }));
 
 // ---------------------------------------------------------------------------
@@ -210,3 +214,18 @@ export const providerInvoices = pgTable('provider_invoices', {
     t.periodEnd,
   ),
 }));
+
+export const journeyLinks = pgTable('journey_links', {
+  organizationId: bigint('organization_id', { mode: 'number' }).notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['visitor_lead', 'lead_customer'] }).notNull(),
+  fromId: text('from_id').notNull(),
+  toId: text('to_id').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.organizationId, t.kind, t.fromId] })]);
+
+export const journeyTopics = pgTable('journey_topics', {
+  organizationId: bigint('organization_id', { mode: 'number' }).notNull().references(() => organizations.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull(),
+  topic: text('topic', { enum: ['pricing', 'features', 'integrations', 'support', 'off_topic', 'other'] }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [primaryKey({ columns: [t.organizationId, t.sessionId] })]);

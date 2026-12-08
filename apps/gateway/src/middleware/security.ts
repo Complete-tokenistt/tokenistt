@@ -19,7 +19,7 @@ export function corsOptions(env: NodeJS.ProcessEnv = process.env): CorsOptions {
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Secret', 'X-Organization-Id', 'x-provider',
       'x-tokenistt-team', 'x-tokenistt-project', 'x-tokenistt-environment', 'x-tokenistt-repo',
-      'x-tokenistt-ticket', 'x-tokenistt-sprint', 'x-tokenistt-feature', 'x-tokenistt-customer', 'x-tokenistt-employee'],
+      'x-tokenistt-ticket', 'x-tokenistt-sprint', 'x-tokenistt-feature', 'x-tokenistt-customer', 'x-tokenistt-visitor', 'x-tokenistt-session', 'x-tokenistt-employee'],
     exposedHeaders: ['x-tokenistt-cost', 'x-tokenistt-request-id', 'x-tokenistt-budget-level'],
     maxAge: 600,
   };

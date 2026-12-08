@@ -1,0 +1,61 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay Desk | Shared support inbox</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f2ea; color: #18241e; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1050px; margin: auto; padding: clamp(24px, 6vw, 72px); }
+  header { max-width: 610px; margin-bottom: 36px; }
+  .brand { font-weight: 800; color: #1b623f; }
+  h1 { font: 700 clamp(44px, 8vw, 84px)/.98 Georgia, serif; letter-spacing: -.05em; margin: 16px 0; }
+  h2 { margin: 0 0 12px; font-size: 1.15rem; }
+  p { margin: 0 0 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr); gap: 16px; }
+  section, aside { padding: 22px; border: 1px solid #c7ccc0; border-radius: 14px; background: #fffef9; }
+  aside { background: #17392a; color: #f2f7f2; align-self: start; }
+  #messages { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 8px; max-height: 310px; overflow: auto; }
+  #messages li { padding: 9px 12px; background: #eff3ec; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #messages .visitor { background: #deebdd; justify-self: end; }
+  label { display: block; font-weight: 600; }
+  textarea { width: 100%; padding: 8px; font: inherit; resize: vertical; border-radius: 6px; margin: 4px 0 8px; }
+  button { border: 1px solid #1b623f; border-radius: 7px; padding: 8px 13px; background: #1b623f; color: white; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .conversion { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  dl { margin: 0; }
+  dt { color: #c2dbc9; margin-top: 10px; }
+  dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  #status { min-height: 1.5em; margin-top: 8px; }
+  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+</style>
+<script src="/client.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div class="brand">Relay Desk</div><h1>One inbox for your whole team.</h1>
+    <p>Assign conversations, share replies, and keep Slack in the loop.</p></header>
+  <div class="grid">
+    <section aria-labelledby="chat-heading">
+      <h2 id="chat-heading">Chat with Relay Desk</h2>
+      <ul id="messages" aria-live="polite"><li>Ask about pricing, features, or integrations.</li></ul>
+      <form id="chat"><label for="message">Your message</label><textarea id="message" maxlength="500" rows="2" required></textarea>
+        <button id="send">Send</button></form>
+      <div class="conversion">
+        <form id="trial"><button id="trial-button" disabled>Start free trial</button></form>
+        <button id="upgrade" type="button" disabled>Upgrade to Pro</button>
+      </div>
+      <p id="status" role="status"></p>
+    </section>
+    <aside aria-labelledby="cost-heading">
+      <h2 id="cost-heading">This visitor's AI cost</h2>
+      <dl><dt>Chat spend</dt><dd id="chat-cost">Loading</dd><dt>Topic classifier spend</dt><dd id="overhead">Loading</dd>
+        <dt>Unpriced calls</dt><dd id="unpriced">Loading</dd><dt>Journey stage</dt><dd id="stage">Loading</dd>
+        <dt>Visitor ID</dt><dd id="visitor">Loading</dd><dt>Messages remaining</dt><dd id="remaining">Loading</dd></dl>
+    </aside>
+  </div>
+</main>
+</body>
+</html>

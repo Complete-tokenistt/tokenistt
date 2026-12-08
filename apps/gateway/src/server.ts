@@ -50,6 +50,7 @@ import { SmartRouter }                              from './services/router.js';
 import { adminRouter }                              from './routes/admin.js';
 import { managementRouter }                        from './routes/management.js';
 import { logsRouter }                              from './routes/logs.js';
+import { journeyRouter } from './routes/journey.js';
 import { ingestRouter }                            from './routes/ingest.js';
 import { syncRouter }                              from './routes/sync.js';
 import { nativeRouter }                            from './routes/native.js';
@@ -153,6 +154,7 @@ app.post('/v1/batch/chat/completions', async (req: Request, res: Response) => {
 // ── Admin and Provider routes ────────────────────────────────────────────────
 app.get('/v1/openapi.json', (_req: Request, res: Response) => { res.json(buildOpenApi()); });
 app.use('/v1', logsRouter);
+app.use('/v1', journeyRouter);
 app.use('/v1', ingestRouter); // usage events from SDKs / the CLI, authenticated by virtual key
 app.use('/v1', syncRouter); // repository summaries from the CLI, authenticated by virtual key
 app.use('/v1', nativeRouter); // metered passthrough: Anthropic-native /v1/messages and /v1/embeddings
