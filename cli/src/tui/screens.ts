@@ -3,6 +3,7 @@ import { describeCost, sumCosts } from '../agents/sessions.js';
 import type { DashboardData, FinopsData, FinopsRow, UsageGroup } from './data.js';
 import { formatDuration } from './format.js';
 import { CLI_HELP } from './commands.js';
+import { NANO_MODEL, NANO_WINDOW } from '../memory/nano.js';
 import type { Glyphs, Tone } from './theme.js';
 
 export interface Seg { t: string; tone?: Tone; bold?: boolean }
@@ -102,8 +103,26 @@ export function graphView(d: DashboardData): View {
   return { lines, count: lines.length };
 }
 
-export function nanoView(): View {
-  return { lines: [head('Nano'), L('Nano is not built yet.'), L('Nothing is measured or shown on this screen.', 'dim')], count: 0 };
+export function nanoView(d: DashboardData): View {
+  const nano = d.nano;
+  const lines = [head('Nano V1')];
+  if (!nano) return { lines: [...lines, L('Nano startup is disabled for this session.', 'dim')], count: 0 };
+  const stateLabels = { loaded: 'Loaded in Ollama', installed: 'Installed, idle', missing: 'Model missing', unavailable: 'Ollama unavailable' };
+  lines.push(
+    kv('Model', NANO_MODEL),
+    kv('Runtime', stateLabels[nano.runtime.state], nano.runtime.state === 'loaded' ? 'ok' : 'warn'),
+    kv('Context window', nano.runtime.context ? `${tokens(nano.runtime.context)} tokens` : `${tokens(NANO_WINDOW)} tokens configured`),
+    kv('Integrations', nano.configured.map((agent) => agent === 'codex' ? 'Codex' : agent === 'claude-code' ? 'Claude Code' : agent).join(', ') || 'none configured'),
+    blank(),
+    head('Project context'),
+    kv('Snapshots', '.tokenistt/nano/'),
+    kv('Cache entries', String(nano.cache.entries)),
+    kv('Last cached', nano.cache.updatedAt ?? 'no active entries'),
+    blank(),
+    L('Run tokenistt nano "<task>" to retrieve context.', 'dim'),
+    ...nano.issues.map((issue) => L(issue, 'warn')),
+  );
+  return { lines, count: 0 };
 }
 
 function spark(values: number[], bars: string): string {

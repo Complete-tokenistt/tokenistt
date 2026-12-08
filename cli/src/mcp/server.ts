@@ -10,6 +10,8 @@ import { buildContext, toMarkdown } from '../context/engine.js';
 import { GraphIndex, DEPENDENCY_TYPES } from '../graph/query.js';
 import { readMetadata } from '../graph/store.js';
 import { CATEGORIES, remember, searchMemories } from '../memory/store.js';
+import { nanoContext, reviewStandards } from '../memory/nano.js';
+import { extractMemories } from '../memory/extract.js';
 import type { Database } from '../store/db.js';
 import type { Project } from '../store/project.js';
 
@@ -18,7 +20,7 @@ const json = (v: unknown) => text(JSON.stringify(v, null, 2));
 const problem = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 const NO_GRAPH = 'There is no codebase graph yet. Run `tokenistt map` in this repository.';
 
-export function buildMcpServer(project: Project, db: Database, version: string): McpServer {
+export function buildMcpServer(project: Project, db: Database, version: string, nano = false): McpServer {
   const server = new McpServer({ name: 'tokenistt-local', version });
   const projectId = project.config.projectId;
   const { root } = project.repo;
@@ -36,9 +38,23 @@ export function buildMcpServer(project: Project, db: Database, version: string):
     task: z.string().optional().describe('What you are about to do'),
     max_tokens: z.number().int().min(100).max(50_000).optional().describe('Approximate size limit'),
   }, async ({ task, max_tokens }) => {
-    refresh(root, db);
-    return text(toMarkdown(buildContext(project, db, { task, maxTokens: max_tokens })));
+    if (nano) extractMemories(project, db);
+    else refresh(root, db);
+    const pkg = buildContext(project, db, { task, maxTokens: max_tokens });
+    return text(nano ? await nanoContext(root, db, pkg) : toMarkdown(pkg));
   });
+
+  if (nano) {
+    server.tool('standards_review', 'Review a proposed patch against repository standards using local Nano. Findings require verification.', {
+      patch: z.string().min(1).max(24_000).describe('Unified diff for the changes under review'),
+    }, async ({ patch }) => {
+      try {
+        return text(await reviewStandards(root, patch));
+      } catch (error) {
+        return problem(error instanceof Error ? error.message : 'Nano standards review failed.');
+      }
+    });
+  }
 
   server.tool('graph_search', 'Find files, functions, classes, API routes and tables by name or path.', {
     query: z.string().min(1),

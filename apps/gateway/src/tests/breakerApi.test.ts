@@ -117,6 +117,25 @@ describe('breaker management API', { skip: !hasDb && 'DATABASE_URL not set' }, (
     assert.ok(await audited(orgA, 'breaker.resume'));
   });
 
+  it('records an alert-only review with tenant and role checks', async () => {
+    const run = `review-${randomUUID()}`;
+    assert.equal((await checkRun(orgB, run)).action, 'flag');
+    let id: string | undefined;
+    for (let attempt = 0; attempt < 40 && !id; attempt++) {
+      const list = await call('GET', '/trips?status=flagged', orgB, 'viewer');
+      id = list.json.find((trip: { run_id: string }) => trip.run_id === run)?.id;
+      if (!id) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(id, 'the asynchronous trip record should appear');
+    const path = `/trips/${id}/review`;
+    assert.equal((await call('PATCH', path, orgA, 'owner', { expected_behavior: true })).status, 404);
+    assert.equal((await call('PATCH', path, orgB, 'viewer', { expected_behavior: true })).status, 403);
+    assert.equal((await call('PATCH', path, orgB, 'owner', { expected_behavior: 'true' })).status, 400);
+    assert.equal((await call('PATCH', path, orgB, 'owner', { expected_behavior: true })).status, 200);
+    assert.equal((await call('GET', `/trips/${id}`, orgB, 'viewer')).json.expected_behavior, true);
+    assert.ok(await audited(orgB, 'breaker.review'));
+  });
+
   it('kills a run so it stays blocked', async () => {
     const { id, run } = await openTrip(orgA);
     assert.equal((await call('POST', `/trips/${id}/kill`, orgA, 'admin')).json.status, 'killed');

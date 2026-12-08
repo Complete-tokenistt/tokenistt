@@ -8,8 +8,15 @@ The command line for [Tokenistt](https://github.com/Complete-tokenistt/tokenistt
 
 ```bash
 npm install -g tokenistt-cli
-tokenistt --help
+tokenistt setup
 ```
+
+Run setup from a Git repository you want to work on. Choose local-only use, connect to an existing
+Tokenistt installation, or get the web stack installation guide. The npm package installs the CLI.
+If your team already hosts the gateway and dashboard, ask your administrator for their URLs.
+
+Want an AI coding agent to install and connect the web stack? Run `tokenistt setup --agent-prompt`
+from any directory and paste its output into the agent. The command only prints the instructions.
 
 It has two halves:
 
@@ -99,12 +106,12 @@ docker compose up --build -d            # postgres, redis, migrations, gateway, 
 Ports are configurable with `DASHBOARD_PORT` and `GATEWAY_PORT`. Then point the CLI at it:
 
 ```bash
-tokenistt login            # asks for the gateway URL (http://localhost:3000) and a credential
-tokenistt connect          # finds your organization, workspaces and projects
-tokenistt doctor           # every check should be green
+tokenistt --api-url http://localhost:3000 login   # approve the CLI in your browser
+tokenistt sync --enable                         # share this repository's session summaries
+tokenistt doctor                                # check the connection
 ```
 
-Use the **gateway** URL (port 3000) for the CLI, not the dashboard's. To also see this repository's sessions and graph summary on the dashboard, run `tokenistt sync --dry-run` to preview, then `tokenistt sync --enable`. Full stack, configuration and API documentation: [project README](https://github.com/Complete-tokenistt/tokenistt#readme).
+Use the **gateway** URL for `--api-url`. Pass `login --dashboard-url <url>` for a dashboard on a custom domain or port. Run `tokenistt sync --dry-run` to preview what sync would send. After sync, open **Activity → Agent sessions** in the web dashboard. For configuration and API details, see the [project README](https://github.com/Complete-tokenistt/tokenistt#readme).
 
 ## The interactive app
 

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay Desk — Customer support for technical teams</title>
+<style>
+  :root{color-scheme:dark;--bg:#09090b;--panel:#101014;--line:#27272e;--muted:#a4a4af;--ink:#fafafa;--accent:#bbafff}
+  *{box-sizing:border-box}html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  a{color:inherit;text-decoration:none}button,input{font:inherit}button{cursor:pointer}
+  button:disabled{cursor:default;opacity:.43}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+  .container{max-width:1160px;margin:auto;padding-inline:30px}
+  .top{border-bottom:1px solid var(--line);background:#09090bf2}
+  nav{height:72px;display:flex;align-items:center;gap:34px}
+  .brand{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.035em;white-space:nowrap}
+  .mark{display:inline-grid;place-items:center;width:29px;height:29px;border-radius:8px;background:var(--ink);color:#111;font-size:17px;font-weight:800}
+  nav a:not(.brand),.muted{color:var(--muted)}.spacer{flex:1}
+  .button{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:10px 15px;border-radius:8px;background:#f7f7f7;color:#121214;border:1px solid transparent;font-weight:650;line-height:1.4;white-space:nowrap}
+  .secondary{color:var(--ink);background:#111115;border-color:var(--line)}
+  .hero{position:relative;text-align:center;overflow:hidden;border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 50% 87%,#241b47 0%,transparent 56%),repeating-linear-gradient(90deg,transparent,transparent 79px,#ffffff08 80px),repeating-linear-gradient(0deg,transparent,transparent 79px,#ffffff08 80px)}
+  .hero .container{padding-top:76px}
+  .eyebrow{font:600 11px/1.4 ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+  h1{font-size:clamp(48px,8vw,94px);line-height:.98;letter-spacing:-.084em;margin:20px auto;max-width:850px}
+  .hero p{font-size:clamp(16px,2vw,20px);max-width:540px;margin:0 auto 28px;color:#b9b9c5}
+  .buttons{display:flex;justify-content:center;flex-wrap:wrap;gap:10px}
+  .preview{margin:48px auto 0;max-width:900px;border:1px solid #3b3650;border-bottom:0;border-radius:15px 15px 0 0;background:#111116;text-align:left;box-shadow:0 -8px 78px #7954ef22}
+  .window{display:flex;align-items:center;gap:6px;padding:13px 16px;border-bottom:1px solid var(--line);font:12px ui-monospace,monospace;color:var(--muted)}
+  .window i{width:7px;height:7px;background:#484853;border-radius:50%}.window span{margin-left:10px}
+  .inbox{display:grid;grid-template-columns:145px minmax(0,1.1fr) minmax(0,1fr);min-height:252px}
+  .sidebar,.queue,.thread{padding:16px}.sidebar,.queue{border-right:1px solid var(--line)}
+  .sidebar span,.row{display:block;padding:8px;border-radius:6px;color:var(--muted)}
+  .sidebar .selected,.row.selected{color:var(--ink);background:#211d32}
+  .row{margin-top:8px;border:1px solid var(--line);font-size:13px}.row b,.thread b{display:block;color:var(--ink)}
+  .thread p{margin:18px 0 0;padding:10px;background:#191923;border-radius:8px;font-size:13px;color:#c3c3cf}
+  .section{padding-block:72px;border-bottom:1px solid var(--line)}
+  h2{font-size:clamp(30px,5vw,54px);letter-spacing:-.065em;line-height:1.08;margin:10px 0 26px}
+  h3{margin:0 0 7px;font-size:17px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .card{padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+  .card p{margin:0;color:var(--muted)}
+  .price{margin:14px 0!important;font-size:34px;font-weight:700;color:var(--ink)!important;letter-spacing:-.06em}
+  .card .button{margin-top:18px}
+  footer{padding-block:28px;color:var(--muted)}
+  .widget{position:fixed;right:24px;bottom:22px;z-index:2;display:grid;justify-items:end;gap:10px}
+  .launcher{box-shadow:0 6px 34px #0008}.launcher::before{content:'◈';color:#593fbc}
+  .chat-panel{width:min(390px,calc(100vw - 32px));border:1px solid #3e3850;border-radius:16px;background:#131318;box-shadow:0 18px 80px #000b;overflow:hidden}
+  .chat-panel[hidden]{display:none}.chat-head,.chat-body{padding:14px}.chat-head{border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .chat-head strong,.chat-head small{display:block}.chat-head small{color:var(--muted)}
+  .close{background:none;border:0;color:var(--muted);font-size:24px;line-height:1}
+  #messages{list-style:none;padding:0;margin:0 0 12px;max-height:min(240px,34vh);overflow:auto;display:grid;gap:8px}
+  #messages li{background:#202029;padding:9px 11px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+  #messages .visitor{background:#2a2344;justify-self:end}
+  .suggestions{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.chip{color:#d6d1e7;background:none;border:1px solid #3b3549;border-radius:20px;padding:3px 9px;font-size:12px}
+  #chat{display:flex;gap:7px}#message{flex:1;min-width:0;border:1px solid #3a3a46;background:#0e0e12;color:var(--ink);border-radius:8px;padding:9px}
+  #status{color:var(--muted);min-height:1.5em;font-size:12px;margin:7px 0 0}
+  .usage{border-top:1px solid var(--line);padding:10px 14px;color:var(--muted);font-size:12px}
+  .usage dl{display:grid;grid-template-columns:1fr auto;margin:8px 0 0;gap:4px 12px}
+  .usage dd{margin:0;text-align:right;overflow-wrap:anywhere;color:var(--ink);font-variant-numeric:tabular-nums}
+  .usage summary{cursor:pointer}.stage{text-transform:capitalize}
+  @media(max-width:700px){.container{padding-inline:18px}nav{gap:14px}nav a:not(.brand){display:none}.hero .container{padding-top:52px}.inbox{grid-template-columns:1fr 1fr}.sidebar{display:none}.thread,.queue{padding:11px}.cards{grid-template-columns:1fr}.section{padding-block:45px}.widget{right:12px;bottom:12px}}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<script src="/client.js" defer></script>
+</head>
+<body>
+<header class="top"><nav class="container" aria-label="Main navigation">
+  <a class="brand" href="#"><span class="mark" aria-hidden="true">↗</span> Relay Desk</a>
+  <a href="#product">Product</a><a href="#pricing">Pricing</a><span class="spacer"></span>
+  <button type="button" class="button secondary" data-open-chat>Talk to us</button>
+</nav></header>
+<main>
+  <section class="hero" aria-labelledby="headline"><div class="container">
+    <div class="eyebrow">Customer support for technical teams</div>
+    <h1 id="headline">Clear the queue.<br>Keep the context.</h1>
+    <p>A shared support inbox that gives every conversation an owner and keeps engineering in the loop.</p>
+    <div class="buttons"><a class="button" href="#pricing">Explore plans <span aria-hidden="true">↗</span></a>
+      <button type="button" class="button secondary" data-open-chat>Ask about Relay Desk</button></div>
+    <div class="preview" aria-label="Relay Desk inbox preview">
+      <div class="window"><i></i><i></i><i></i><span>relay desk / inbox</span></div>
+      <div class="inbox"><div class="sidebar"><span class="selected">Inbox</span><span>Assigned to me</span><span>Resolved</span></div>
+        <div class="queue"><strong>Conversations</strong>
+          <div class="row selected"><b>Slack alerts for escalations</b>Maya Chen · 2 min ago</div>
+          <div class="row"><b>Inviting a teammate</b>Jordan Lee · 18 min ago</div>
+        </div>
+        <div class="thread"><b>Slack alerts for escalations</b><small class="muted">Assigned to Casey</small><p>Can we notify our engineering channel when a conversation is escalated?</p></div>
+      </div>
+    </div>
+  </div></section>
+  <section id="product" class="section"><div class="container">
+    <div class="eyebrow">The shared inbox</div><h2>Support everyone can pick up.</h2>
+    <div class="cards">
+      <div class="card"><h3>Clear ownership</h3><p>Assign each conversation so your team can see who is following up.</p></div>
+      <div class="card"><h3>Saved replies</h3><p>Give customers consistent answers and make room for the harder questions.</p></div>
+      <div class="card"><h3>Slack notifications</h3><p>Keep the people who can resolve an escalation in the loop.</p></div>
+    </div>
+  </div></section>
+  <section id="pricing" class="section"><div class="container">
+    <div class="eyebrow">Pricing</div><h2>Try the whole inbox.</h2>
+    <div class="cards">
+      <div class="card"><h3>Free trial</h3><p class="price">14 days</p><p>Explore the inbox with your team.</p>
+        <form id="trial"><button id="trial-button" class="button" disabled>Start free trial</button></form></div>
+      <div class="card"><h3>Pro</h3><p class="price">$29<span class="muted">/mo</span></p><p>Assignments, saved replies, and Slack notifications.</p>
+        <button id="upgrade" class="button secondary" type="button" disabled>Upgrade to Pro</button></div>
+      <div class="card"><h3>Have a question?</h3><p id="trial-hint">Open the chat and send a message to activate the demo trial flow.</p>
+        <button class="button secondary" type="button" data-open-chat>Chat with Relay Desk</button></div>
+    </div>
+  </div></section>
+</main>
+<footer class="container">Relay Desk · Fictional product for the Tokenistt customer journey demo</footer>
+<div class="widget">
+  <section class="chat-panel" id="chat-panel" aria-labelledby="chat-heading" hidden>
+    <div class="chat-head"><div><strong id="chat-heading">Relay Desk assistant</strong><small id="chat-mode">Product and pricing questions</small></div>
+      <button type="button" class="close" id="close-chat" aria-label="Close chat">×</button></div>
+    <div class="chat-body">
+      <ul id="messages" aria-live="polite"><li>Hi! What would you like to know about Relay Desk?</li></ul>
+      <div class="suggestions"><button class="chip" type="button">How much is Pro?</button><button class="chip" type="button">Does it integrate with Slack?</button></div>
+      <form id="chat"><input id="message" maxlength="500" aria-label="Your message" placeholder="Ask a question…" required><button id="send" class="button">Send</button></form>
+      <p id="status" role="status"></p>
+    </div>
+    <details class="usage"><summary>Visitor usage</summary>
+      <dl><dt>Chat spend</dt><dd id="chat-cost">—</dd><dt>Classifier spend</dt><dd id="overhead">—</dd>
+        <dt>Unpriced calls</dt><dd id="unpriced">—</dd><dt>Journey stage</dt><dd class="stage" id="stage">—</dd>
+        <dt>Visitor ID</dt><dd id="visitor">—</dd><dt>Messages remaining</dt><dd id="remaining">—</dd></dl>
+    </details>
+  </section>
+  <button class="button launcher" id="chat-launcher" type="button" data-open-chat aria-controls="chat-panel" aria-expanded="false">Chat with us</button>
+</div>
+</body>
+</html>

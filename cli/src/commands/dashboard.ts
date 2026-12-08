@@ -11,7 +11,7 @@ import { confirm } from '../core/prompt.js';
 import { motionAllowed, Progress } from '../core/progress.js';
 import { repoInfo } from '../project/git.js';
 import { openDatabase } from '../store/db.js';
-import { readProjectConfig, projectDir } from '../store/project.js';
+import { initProject, readProjectConfig, projectDir } from '../store/project.js';
 import type { Context } from '../context.js';
 
 /** Runs a real tokenistt command as a child process and hands back its output a line at a time. */
@@ -46,7 +46,8 @@ const LEAVE = '\x1b[?1049l\x1b[?25h';
 
 export async function runDashboard(ctx: Context, showHelp: () => void): Promise<void> {
   const repo = repoInfo(process.cwd());
-  const config = repo ? readProjectConfig(repo.root) : undefined;
+  const nanoEnabled = ctx.env.TOKENISTT_NO_NANO !== '1';
+  const config = repo ? readProjectConfig(repo.root) ?? (nanoEnabled ? initProject(repo).project.config : undefined) : undefined;
   if (!repo || !config) {
     // A person at a terminal who has not set anything up gets the guided setup instead of a wall of help.
     if (process.stdin.isTTY && process.stderr.isTTY && !ctx.out.json && !ctx.out.quiet) {
@@ -63,6 +64,13 @@ export async function runDashboard(ctx: Context, showHelp: () => void): Promise<
     return;
   }
   const project = { repo, dir: projectDir(repo.root), config };
+  const nano = nanoEnabled ? await (await import('../memory/nano-startup.js')).startNano(project, ctx).catch((error: unknown) => ({
+    loaded: false, configured: [], issues: [error instanceof Error ? error.message : String(error)],
+  })) : undefined;
+  if (nano) {
+    if (nano.loaded) ctx.out.info(`Nano V1 loaded. Project integrations: ${nano.configured.join(', ') || 'none'}.`);
+    for (const issue of nano.issues) ctx.out.warn(issue);
+  }
   const home = ctx.env.TOKENISTT_HOME ?? homedir();
   const { fetchFinops, gatherLocal, plainStatus, probeGateway, refreshPricesIfStale, searchAll } = await import('../tui/data.js');
   const interactive = !!process.stdin.isTTY && !!process.stdout.isTTY && !ctx.out.json;
@@ -71,6 +79,11 @@ export async function runDashboard(ctx: Context, showHelp: () => void): Promise<
 
   const db = openDatabase(repo.root);
   try {
+    const nanoMetrics = nano ? await import('../memory/nano.js') : undefined;
+    let nanoRuntime = await nanoMetrics?.probeNano();
+    const nanoData = () => nano && nanoMetrics && nanoRuntime
+      ? { ...nano, loaded: nanoRuntime.state === 'loaded', runtime: nanoRuntime, cache: nanoMetrics.nanoCacheStats(db) }
+      : undefined;
     progress.start('Checking gateway');
     const gateway = await probeGateway(ctx.config);
     progress.succeed(gateway.state);
@@ -81,7 +94,7 @@ export async function runDashboard(ctx: Context, showHelp: () => void): Promise<
     progress.succeed(`${local.sessions.length} sessions, ${local.memory.active} memories`);
     progress.stop();
     const initialFinops = gateway.state === 'connected' ? await fetchFinops(ctx.config) : undefined;
-    const data = { ...local, gateway, ...(initialFinops ? { finops: initialFinops } : {}) };
+    const data = { ...local, gateway, nano: nanoData(), ...(initialFinops ? { finops: initialFinops } : {}) };
 
     if (!interactive) {
       ctx.out.result(data, () => ctx.out.line(plainStatus(data)));
@@ -114,7 +127,8 @@ export async function runDashboard(ctx: Context, showHelp: () => void): Promise<
           finops = await fetchFinops(ctx.config);
         } else finops = undefined;
       }
-      return { ...gatherLocal(project, db, home), gateway: last, ...(finops ? { finops } : {}) };
+      if (nanoMetrics && ticks % 5 === 0) nanoRuntime = await nanoMetrics.probeNano();
+      return { ...gatherLocal(project, db, home), gateway: last, nano: nanoData(), ...(finops ? { finops } : {}) };
     };
     // The frame is the size of the terminal and Ink redraws it whole each time, so nothing old can be left on screen.
     const app = render(createElement(App, { data, motion, reload, search: (q: string) => searchAll(db, q), exec: (args: string[], onLine: (l: string) => void) => runChild(args, repo.root, ctx.env, onLine), unicode: unicodeSupported(ctx.env) }), { exitOnCtrlC: true, maxFps: 20 });

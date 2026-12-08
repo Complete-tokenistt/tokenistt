@@ -26,8 +26,9 @@ export async function GET(req: NextRequest) {
         FROM transactions
         WHERE organization_id = $1 AND status = 'success' AND created_at >= ${timeFilter}
       `, [orgId]),
-      pool.query<{ count: string; avg_lat: string }>(`
-        SELECT COUNT(*)::text AS count, COALESCE(AVG(duration_ms), 0)::text AS avg_lat
+      pool.query<{ count: string; tokens: string; avg_lat: string }>(`
+        SELECT COUNT(*)::text AS count, COALESCE(SUM(total_tokens), 0)::text AS tokens,
+          COALESCE(AVG(duration_ms), 0)::text AS avg_lat
         FROM transactions
         WHERE organization_id = $1 AND status = 'success' AND created_at >= ${timeFilter}
       `, [orgId]),
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest) {
       period,
       total_spend_usd: totalSpend,
       total_requests: totalRequests,
+      total_tokens: Number(countRes.rows[0]?.tokens ?? 0),
       avg_latency_ms: Math.round(avgLatencyMs),
       top_provider: provRes.rows[0]?.provider || "none",
       breakdown: provRes.rows.map((r) => ({

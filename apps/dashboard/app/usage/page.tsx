@@ -3,15 +3,21 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { StatusPill } from "@/components/StatusBadges";
+import { gatewayFetch } from "@/lib/useGateway";
 
 type UsageRow = {
   id: string; ts: string; team: string; project: string; provider: string; model: string;
-  tokensIn: number; tokensOut: number; latencyMs: number; status: string; cost: number;
+  tokensIn: number; tokensOut: number; latencyMs: number; status: string; cost: number | null; source: string;
+};
+type LedgerRow = {
+  id: string; request_id: string | null; created_at: string; cost_center: string | null; project_tag: string | null;
+  provider: string; model: string; prompt_tokens: number; completion_tokens: number;
+  duration_ms: number; status: string; cost_usd: string; cost_status: string | null; source: string;
 };
 
 function usageToCsv(rows: UsageRow[]) {
-  const header = "id,timestamp,team,project,provider,model,tokens_in,tokens_out,cost_usd,latency_ms,status";
-  const lines = rows.map((r) => [r.id, r.ts, r.team, r.project, r.provider, r.model, r.tokensIn, r.tokensOut, r.cost, r.latencyMs, r.status].join(","));
+  const header = "id,timestamp,team,project,provider,model,tokens_in,tokens_out,cost_usd,latency_ms,status,source";
+  const lines = rows.map((r) => [r.id, r.ts, r.team, r.project, r.provider, r.model, r.tokensIn, r.tokensOut, r.cost, r.latencyMs, r.status, r.source].join(","));
   return [header, ...lines].join("\n");
 }
 
@@ -23,57 +29,55 @@ export default function UsagePage() {
   const [status, setStatus] = useState(ALL);
   const [range, setRange] = useState("24h");
   const [openId, setOpenId] = useState<string | null>(null);
-  const [liveRequests, setLiveRequests] = useState<any[]>([]);
+  const [liveRequests, setLiveRequests] = useState<LedgerRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
+    const controller = new AbortController();
     setLoading(true);
     setLoadError(false);
 
-    const params = new URLSearchParams();
-    params.set("range", range);
-    if (team !== ALL) params.set("team", team);
+    const hours = { "1h": 1, "24h": 24, "7d": 168, "30d": 720 }[range] ?? 24;
+    const params = new URLSearchParams({ since: new Date(Date.now() - hours * 3600_000).toISOString(), limit: "100" });
+    if (team !== ALL) params.set("cost_center", team);
     if (provider !== ALL) params.set("provider", provider);
-    if (status !== ALL) params.set("status", status);
+    if (status !== ALL) params.set("status", status === "throttled" ? "rate_limited" : status);
 
-    fetch(`/api/usage?${params.toString()}`)
-      .then((res) => (res.ok ? res.json() : null))
+    gatewayFetch<{ data: LedgerRow[] }>(`requests?${params}`, { signal: controller.signal })
       .then((data) => {
-        if (!mounted) return;
-        if (data?.requests) setLiveRequests(data.requests);
-        else setLoadError(true);
+        if (!controller.signal.aborted) setLiveRequests(data.data);
       })
-      .catch((err) => {
-        console.warn("Could not load /api/usage:", err);
-        if (mounted) setLoadError(true);
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setLiveRequests([]);
+          setLoadError(true);
+        }
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
 
-    return () => {
-      mounted = false;
-    };
+    return () => controller.abort();
   }, [range, team, provider, status]);
 
   const rawRows: UsageRow[] = liveRequests.map((r) => ({
-        id: r.id,
-        ts: r.time,
-        team: r.team,
-        project: r.project,
+        id: r.request_id ?? r.id,
+        ts: new Date(r.created_at).toLocaleTimeString(),
+        team: r.cost_center ?? "general",
+        project: r.project_tag ?? "default",
         provider: r.provider,
         model: r.model,
-        tokensIn: r.inputTokens,
-        tokensOut: r.outputTokens,
-        latencyMs: r.durationMs,
-        status: r.status,
-        cost: r.cost,
+        tokensIn: r.prompt_tokens,
+        tokensOut: r.completion_tokens,
+        latencyMs: r.duration_ms,
+        status: r.status === "rate_limited" ? "throttled" : r.status === "success" ? "success" : "error",
+        cost: r.cost_status === "COST_UNAVAILABLE" ? null : Number(r.cost_usd),
+        source: r.source,
       }));
 
-  const teams = useMemo(() => [ALL, ...Array.from(new Set(rawRows.map((r) => r.team)))], [rawRows]);
-  const providers = useMemo(() => [ALL, ...Array.from(new Set(rawRows.map((r) => r.provider)))], [rawRows]);
+  const teams = useMemo(() => [...new Set([ALL, team, ...rawRows.map((r) => r.team)])], [rawRows, team]);
+  const providers = useMemo(() => [...new Set([ALL, provider, ...rawRows.map((r) => r.provider)])], [rawRows, provider]);
 
   const rows = useMemo(
     () =>
@@ -86,7 +90,8 @@ export default function UsagePage() {
     [rawRows, team, provider, status]
   );
 
-  const totalCost = rows.reduce((a, r) => a + (Number(r.cost) || 0), 0);
+  const liveRows = rows.filter(r => r.source === "live");
+  const totalCost = liveRows.reduce((total, row) => total + (row.cost ?? 0), 0);
   const errorRate = rows.length
     ? Math.round((rows.filter((r) => r.status !== "success").length / rows.length) * 100)
     : 0;
@@ -151,10 +156,11 @@ export default function UsagePage() {
         </div>
         <div className="card" style={{ padding: 16 }}>
           <div className="mono" style={{ fontSize: 11, color: "var(--fg-4)", letterSpacing: "0.05em" }}>
-            COST (filtered)
+            RECORDED LIVE COST
           </div>
           <div className="mono" style={{ fontSize: 20, color: "var(--violet)", marginTop: 4 }}>
-            ${totalCost.toFixed(4)}
+            {loadError ? "Unavailable" : loading ? "Loading…" : !liveRows.length ? "No live requests" :
+              liveRows.every(row => row.cost === null) ? "Unpriced" : `$${totalCost.toFixed(4)}`}
           </div>
         </div>
         <div className="card" style={{ padding: 16 }}>
@@ -249,7 +255,7 @@ export default function UsagePage() {
                     {r.provider}
                   </span>
                   <span className="mono" style={{ fontSize: 12.5, color: "var(--fg-2)" }}>
-                    {r.model}
+                    {r.model}{r.source === "simulated" && <small> · Simulated</small>}
                   </span>
                   <span className="mono" style={{ fontSize: 12.5, color: "var(--fg-3)" }}>
                     {((r.tokensIn || 0) + (r.tokensOut || 0)).toLocaleString()}
@@ -275,7 +281,7 @@ export default function UsagePage() {
                     <div className="mobile-stack" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14 }}>
                       <Field label="Input tokens" value={Number(r.tokensIn || 0).toLocaleString()} />
                       <Field label="Output tokens" value={Number(r.tokensOut || 0).toLocaleString()} />
-                      <Field label="Cost" value={`$${Number(r.cost || 0).toFixed(5)}`} />
+                      <Field label="Cost" value={r.cost === null ? "Unavailable" : `$${r.cost.toFixed(5)}`} />
                       <Field label="Status" value={r.status} />
                     </div>
                   </div>

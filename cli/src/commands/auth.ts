@@ -5,6 +5,8 @@ import { DEFAULT_API_URL, readProfile, writeProfile } from '../config/store.js';
 import { authStatus, login, logout, whoami, type LoginInput } from '../services/auth.js';
 import type { Context } from '../context.js';
 
+import { authorizeInBrowser, checkBrowserLogin, dashboardFor } from "../services/browser-auth.js";
+
 type GetCtx = (cmd: Command) => Context;
 
 interface LoginFlags {
@@ -12,6 +14,9 @@ interface LoginFlags {
   adminSecretStdin?: boolean;
   apiKeyStdin?: boolean;
   orgId?: string;
+  dashboardUrl?: string;
+  manual?: boolean;
+  open?: boolean;
 }
 
 /** Secrets are never accepted as argv (shell history, `ps`): stdin, environment, or a hidden prompt only. */
@@ -55,18 +60,38 @@ export function registerAuth(program: Command, getCtx: GetCtx): void {
     .option('--admin-secret-stdin', 'read the operator admin secret from stdin (needs --org-id)')
     .option('--api-key-stdin', 'read a virtual API key (tktt_live_…) from stdin')
     .option('--org-id <id>', 'numeric organization id (required with an admin secret)')
+    .option('--dashboard-url <url>', 'dashboard URL for browser authorization')
+    .option('--manual', 'use the terminal credential prompt')
+    .option('--no-open', 'print the authorization URL without opening the browser')
     .addHelpText('after', '\nThe gateway URL comes from --api-url, TOKENISTT_API_URL, or a prompt (default http://localhost:3000).\nSecrets are never taken as command-line arguments.')
     .action(async (flags: LoginFlags, cmd: Command) => {
       const ctx = getCtx(cmd);
-      const input = await collectLogin(ctx, flags);
-      const r = await login(input, (cfg) => ctx.makeClient(cfg), ctx.env);
+      const supplied = flags.tokenStdin || flags.adminSecretStdin || flags.apiKeyStdin ||
+        ctx.env.TOKENISTT_TOKEN || ctx.env.TOKENISTT_ADMIN_SECRET || ctx.env.TOKENISTT_API_KEY;
+      const browser = !cmd.optsWithGlobals().json && !flags.manual && !supplied && (isInteractive() || flags.open === false);
+      async function loginWithBrowser() {
+        const preferred = flags.dashboardUrl ?? ctx.env.TOKENISTT_DASHBOARD_URL;
+        const apiUrl = ctx.config.apiUrl;
+        const dashboard = dashboardFor(apiUrl, preferred);
+        await checkBrowserLogin(apiUrl, dashboard);
+        let result: Awaited<ReturnType<typeof login>> | undefined;
+        await authorizeInBrowser(apiUrl, dashboard, url => {
+          ctx.out.line(`Approve the CLI in your browser: ${url}`);
+        }, async apiKey => {
+          result = await login({ apiUrl, apiKey }, ctx.makeClient, ctx.env);
+        }, flags.open !== false);
+        if (!result) throw new UsageError('Browser authorization did not complete.');
+        return result;
+      }
+
+      const r = browser ? await loginWithBrowser() : await login(await collectLogin(ctx, flags), ctx.makeClient, ctx.env);
       ctx.out.result(
         { ok: true, api_url: r.apiUrl, credentials: r.credentials, identity: r.identity ?? null, key: r.key ?? null, database: r.health.database ?? null },
         () => {
           ctx.out.success(`Logged in to ${r.apiUrl}`);
           if (r.identity) ctx.out.info(`  ${r.identity.actor} (${r.identity.role}) · ${r.identity.organization.name}`);
           if (r.key) ctx.out.info(`  API key: ${r.key.name} (${r.key.prefix})`);
-          ctx.out.info(ctx.out.dim('  Next: `tokenistt connect` to discover your workspaces and projects, `tokenistt doctor` to verify the setup.'));
+          ctx.out.info(ctx.out.dim('  Next: run `tokenistt init` in your repository, then `tokenistt sync --enable` to publish agent sessions.'));
         },
       );
     });

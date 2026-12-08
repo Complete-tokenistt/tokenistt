@@ -215,7 +215,7 @@ export function createBreaker(deps: {
         if (t.tool_loop !== null && loop.count >= acknowledged + t.tool_loop) {
           return trip(store, k, who, s, {
             rule: 'tool_loop', scope: 'run', reason: loopReason(loop),
-            evidence: { signature: loop.signature, count: loop.count, tools: loop.toolNames },
+            evidence: { signature: loop.signature, count: loop.count, limit: acknowledged + t.tool_loop, tools: loop.toolNames },
           });
         }
         if (t.tool_loop_warn !== null && loop.count >= acknowledged + t.tool_loop_warn) warning = 'tool_loop';
@@ -227,7 +227,7 @@ export function createBreaker(deps: {
         if (seen >= t.repeat_request) {
           return trip(store, k, who, s, {
             rule: 'repeat_request', scope: 'run', reason: `Tokenistt stopped this run: the identical request arrived ${seen} times within a minute.`,
-            evidence: { fingerprint, count: seen },
+            evidence: { fingerprint, count: seen, limit: t.repeat_request },
           });
         }
       }

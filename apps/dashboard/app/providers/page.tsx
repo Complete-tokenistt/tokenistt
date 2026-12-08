@@ -40,7 +40,7 @@ export default function ProvidersPage() {
     <div>
       <div className="dash-section-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <div>
-          <div className="mono dash-section-label">CONNECTED · {data.length}</div>
+          <div className="mono dash-section-label">Providers with recorded usage · {data.length}</div>
           <div style={{ fontSize: 15, color: "var(--fg-2)", marginTop: 2 }}>
             Consolidated spend by AI provider (month to date)
           </div>
@@ -49,8 +49,8 @@ export default function ProvidersPage() {
           <span className="mono" style={{ fontSize: 13, color: "var(--fg-3)" }}>
             {fmtUsdCompact(total)} total
           </span>
-          <Link href="/onboarding" className="btn btn-violet btn-sm">
-            + Connect Provider
+          <Link href="/settings" className="btn btn-violet btn-sm">
+            Manage provider credentials
           </Link>
         </div>
       </div>
@@ -65,10 +65,10 @@ export default function ProvidersPage() {
             No provider usage recorded yet
           </div>
           <p style={{ fontSize: 13, color: "var(--fg-4)", maxWidth: 480, margin: "0 auto 16px" }}>
-            Add your upstream provider keys (OpenAI, Anthropic, Mistral) in Settings or follow Onboarding to generate a virtual key.
+            Configure a provider and send a request. Recorded costs will appear here.
           </p>
-          <Link href="/onboarding" className="btn btn-violet btn-sm">
-            Connect First Provider →
+          <Link href="/settings" className="btn btn-violet btn-sm">
+            Configure a provider →
           </Link>
         </div>
       ) : (
@@ -87,7 +87,7 @@ export default function ProvidersPage() {
               <div className="integration-card-stats">
                 <div>
                   <div className="mono" style={{ fontSize: 10.5, color: "var(--fg-4)", letterSpacing: "0.04em" }}>
-                    SPEND MTD
+                    Spending this month
                   </div>
                   <div className="mono" style={{ fontSize: 16, color: "var(--fg)" }}>
                     {fmtUsd(d.spendUsd ?? 0)}

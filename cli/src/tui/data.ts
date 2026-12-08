@@ -9,6 +9,7 @@ import { GraphIndex } from '../graph/query.js';
 import { memoryStats, listMemories, searchMemories, type Memory, type MemoryStats } from '../memory/store.js';
 import type { Database } from '../store/db.js';
 import type { Project } from '../store/project.js';
+import type { nanoCacheStats, NanoRuntime } from '../memory/nano.js';
 
 export interface AgentRow {
   id: string;
@@ -45,6 +46,13 @@ export interface DashboardData {
   memory: MemoryStats;
   memories: Memory[];
   gateway: GatewayStatus;
+  nano?: {
+    loaded: boolean;
+    configured: string[];
+    issues: string[];
+    runtime: NanoRuntime;
+    cache: ReturnType<typeof nanoCacheStats>;
+  };
   /** Agent usage recorded on this machine, rolled up by day, week, model and session. Tokens are from transcripts; cost is tokens times catalog prices. */
   usage: LocalUsage;
   /** Gateway spend, when connected with management credentials. Absent means not fetched, never zero. */

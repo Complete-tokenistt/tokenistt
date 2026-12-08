@@ -472,6 +472,8 @@ Runaway breaker: loop and limit detection, resume / kill / cooldown, fail-open b
 
 ## ⚠️ Known gaps
 
+- [Customer Economics demo](examples/saas-chat-demo) measures chatbot model costs for tagged visits and linked conversions. Topic reports use the latest label per session, and visitor identity depends on the site's tracking. The demo needs production consent and privacy controls before use on a public site.
+
 Stated plainly so nobody is surprised:
 
 - **Runaway breaker:** thresholds are starting points, calibrated only on simulated traffic. Real Claude Code has been run against it with a fake upstream, not with a real model. A loop whose output changes every time is caught only by token, cost or length limits. An agent that polls and gets the same answer 5 times looks like a loop, and the $5 run-cost default is low for long real sessions. Without Redis, counters are per gateway instance. It sees model requests only, not tool calls on the developer's machine. `/v1/chat/completions` returns text only, so tool-using agents need `/v1/messages`.

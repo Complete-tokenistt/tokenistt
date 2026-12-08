@@ -285,13 +285,15 @@ managementRouter.get('/repositories/:id/memories', ...endpoint('spend:read', asy
 managementRouter.get('/agent-sessions', ...endpoint('spend:read', async (req, org) => {
   const agent = typeof req.query.agent === 'string' ? req.query.agent : null;
   const repository = typeof req.query.repository === 'string' ? req.query.repository : null;
+  const session = typeof req.query.session === 'string' ? req.query.session : null;
   const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
   return (await pool().query(
     `SELECT s.agent, s.session_id, s.branch, s.state, s.started_at, s.ended_at, s.last_event_at, s.models, s.tokens, s.cost_usd::float AS cost_usd, s.cost_source, s.counts, s.changed_files,
             r.public_id::text AS repository_id, r.name AS repository
        FROM agent_sessions s JOIN code_repositories r ON r.id = s.repository_id
-      WHERE s.organization_id = $1 AND ($2::text IS NULL OR s.agent = $2) AND ($3::uuid IS NULL OR r.public_id = $3)
-      ORDER BY s.last_event_at DESC LIMIT $4`, [org, agent, repository, limit])).rows;
+      WHERE s.organization_id = $1 AND r.organization_id = $1
+        AND ($2::text IS NULL OR s.agent = $2) AND ($3::uuid IS NULL OR r.public_id = $3)
+      ORDER BY (s.session_id = $5) DESC NULLS LAST, s.last_event_at DESC LIMIT $4`, [org, agent, repository, limit, session])).rows;
 }));
 
 managementRouter.get('/models', ...endpoint('spend:read', async (_req, org) => {
@@ -584,6 +586,7 @@ managementRouter.get('/whoami', ...endpoint('spend:read', async (req, org) => {
 
 /** Whitelisted grouping expressions: `group_by` never reaches SQL as text. */
 const GROUPS: Record<string, string> = {
+  visitor: "metadata->>'visitor'",
   provider: `t.provider`,
   model: `t.model`,
   user: `t.actor`,
@@ -646,14 +649,30 @@ managementRouter.get('/requests', ...endpoint('spend:read', async (req, org) => 
   const cursor = req.query.before ? String(req.query.before) : null;
   const { rows } = await pool().query(
     `SELECT id::text, public_id::text AS public_id, request_id, provider, model, actor, cost_center, project_tag,
-            cost_usd::text, prompt_tokens, completion_tokens, status, error_code, duration_ms, created_at
+            cost_usd::text, cost_status, prompt_tokens, completion_tokens, status, error_code, duration_ms, created_at,
+            metadata->>'breaker_run_id' AS run_id,
+            COALESCE(metadata->>'breaker_run_id' <> 'key-' || virtual_key_id::text, false) AS named_run,
+            CASE WHEN $11::boolean OR provider = 'mock' OR model IN ('demo-agent-model', 'mock:echo') OR (
+              request_id IS NULL AND EXISTS (
+                SELECT 1 FROM virtual_keys k WHERE k.id = transactions.virtual_key_id
+                  AND k.organization_id = transactions.organization_id AND left(k.key_prefix, 15) = 'tktt_live_demo_'
+              )
+            ) THEN 'simulated' ELSE 'live' END AS source
        FROM transactions
       WHERE organization_id = $1 AND ($2::bigint IS NULL OR id < $2::bigint)
         AND ($4::text IS NULL OR status = $4)
         AND ($5::text IS NULL OR actor = $5)
         AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
+        AND ($7::text IS NULL OR request_id = $7)
+        AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM virtual_keys k
+          WHERE k.id = transactions.virtual_key_id AND k.organization_id = transactions.organization_id AND k.public_id::text = $8))
+        AND ($9::text IS NULL OR cost_center = $9)
+        AND ($10::text IS NULL OR lower(provider) = lower($10))
       ORDER BY transactions.id DESC LIMIT $3`, [org, cursor, limit, req.query.status ? String(req.query.status) : null,
-        req.query.actor ? String(req.query.actor) : null, req.query.since ? String(req.query.since) : null]);
+        req.query.actor ? String(req.query.actor) : null, req.query.since ? String(req.query.since) : null,
+        req.query.request_id ? String(req.query.request_id) : null, req.query.key ? String(req.query.key) : null,
+        req.query.cost_center ? String(req.query.cost_center) : null, req.query.provider ? String(req.query.provider) : null,
+        process.env.TOKENISTT_SIMULATED_TRAFFIC === '1']);
   return { data: rows, next_before: rows.length === limit ? rows[rows.length - 1].id : null };
 }));
 
