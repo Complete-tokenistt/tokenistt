@@ -258,8 +258,8 @@ For Claude Code: `claude mcp add tokenistt -- node /absolute/path/to/tokenistt/a
 
 If the stack is unreachable a tool returns an error that says so; it never substitutes made-up numbers. Verify the
 connection with `npm run smoke --workspace=apps/mcp-server` (stack running). Set `TOKENISTT_DASHBOARD_TOKEN` only if the
-dashboard runs with `AUTH_MODE=jwt`. The optional `MCP_TRANSPORT=sse` mode has **no authentication** — keep it on a
-private network. Full reference: [apps/mcp-server/README.md](../apps/mcp-server/README.md).
+dashboard runs with `AUTH_MODE=jwt`. The optional `MCP_TRANSPORT=sse` mode requires `MCP_SSE_TOKEN` and binds to
+loopback by default. See the [MCP reference](../apps/mcp-server/README.md) for remote access.
 
 The VS Code extension in `apps/vscode-extension` is separate: it shows your own key's spend and budget in the status bar.
 
