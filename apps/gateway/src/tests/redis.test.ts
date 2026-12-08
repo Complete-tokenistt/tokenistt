@@ -47,7 +47,7 @@ describe('Redis Cache & Rate Limiting Test Suite', () => {
   });
 
   describe('Lua-Based Sliding Window Rate Limiter', () => {
-    it('should allow requests within limit and deny requests exceeding limit', async () => {
+    it('counts requests in the same millisecond and resets when the window expires', async (t) => {
       const keyId = BigInt(998877);
       const limit = 5;
       const windowSeconds = 2;
@@ -57,17 +57,20 @@ describe('Redis Cache & Rate Limiting Test Suite', () => {
         const client = getRedisClient()!;
         await client.del(`gateway:ratelimit:sliding:${keyId.toString()}`);
 
-        // Make 'limit' requests (5)
-        for (let i = 0; i < limit; i++) {
-          const status = await checkSlidingWindowRateLimit(keyId, limit, windowSeconds);
-          assert.strictEqual(status.allowed, true, `Request ${i + 1} should be allowed`);
-          assert.strictEqual(status.remaining, limit - (i + 1));
+        const timestamp = Date.now();
+        const clock = t.mock.method(Date, 'now', () => timestamp);
+        try {
+          for (let i = 0; i < limit; i++) {
+            const status = await checkSlidingWindowRateLimit(keyId, limit, windowSeconds);
+            assert.strictEqual(status.allowed, true, `Request ${i + 1} should be allowed`);
+            assert.strictEqual(status.remaining, limit - (i + 1));
+          }
+          const statusExceeded = await checkSlidingWindowRateLimit(keyId, limit, windowSeconds);
+          assert.strictEqual(statusExceeded.allowed, false, '6th request should be rate-limited');
+          assert.strictEqual(statusExceeded.remaining, 0, 'Remaining requests should be 0');
+        } finally {
+          clock.mock.restore();
         }
-
-        // 6th request should exceed the limit
-        const statusExceeded = await checkSlidingWindowRateLimit(keyId, limit, windowSeconds);
-        assert.strictEqual(statusExceeded.allowed, false, '6th request should be rate-limited');
-        assert.strictEqual(statusExceeded.remaining, 0, 'Remaining requests should be 0');
 
         // Wait for the window to reset
         console.log('Waiting for rate-limit window to expire...');

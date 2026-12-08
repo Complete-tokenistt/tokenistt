@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { getRedisClient } from './redis.js';
 
 /**
@@ -8,6 +9,7 @@ import { getRedisClient } from './redis.js';
  * - ARGV[1]: Current timestamp in milliseconds (nowMs)
  * - ARGV[2]: Window size in seconds
  * - ARGV[3]: Maximum requests allowed in the window (limit)
+ * - ARGV[4]: Unique member for this request
  * 
  * Returns:
  * - Array: [allowed (0 or 1), remaining]
@@ -28,7 +30,7 @@ const rateLimitLuaScript = `
 
   if allowed then
     -- Record the new request timestamp
-    redis.call('ZADD', key, now, now)
+    redis.call('ZADD', key, now, ARGV[4])
     -- Refresh TTL so inactive keys eventually expire from Redis
     redis.call('EXPIRE', key, window)
   end
@@ -79,7 +81,8 @@ export async function checkSlidingWindowRateLimit(
       key, // KEYS[1]
       nowMs.toString(), // ARGV[1]
       windowSeconds.toString(), // ARGV[2]
-      limit.toString() // ARGV[3]
+      limit.toString(), // ARGV[3]
+      randomUUID() // ARGV[4]
     ) as [number, number];
 
     const allowed = result[0] === 1;
