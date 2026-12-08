@@ -19,6 +19,10 @@ Say this out loud during the presentation.
 npm run demo -- --reset      # terminal 1: wait for "Demo is ready" (about 2 minutes)
 ```
 
+To link your local CLI for repository session sync, run `tokenistt --api-url http://localhost:3100 login`
+and click **Authorize CLI** in the browser. Use `--no-open` to print the approval link. In your repository,
+run `tokenistt init` if needed and `tokenistt sync --enable`. Open **Activity → Agent sessions** on port 3101.
+
 Terminal 2 (the live feed):
 
 ```powershell
@@ -29,6 +33,16 @@ tokenistt breaker watch
 
 Open <http://127.0.0.1:3101/demo> and click **Run breaker demo**. Both runs share one key. The timeline shows the stuck request being blocked and the healthy run completing afterward. Choose **Resume** or **Kill** and open the linked breaker incident to show the recorded decision. Use **Connect your tool** to create a key, see a test trace, or verify traffic from your own tool.
 These environment variables apply to that terminal only; your saved CLI login is not changed.
+
+## Low-spend dashboard walkthrough
+
+With the standard Docker Compose stack running and the Local workspace already seeded, load recent synthetic activity from the repository root:
+
+```powershell
+Get-Content packages/db/seed-dashboard-usage.sql -Raw | docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U tokenistt -d tokenistt
+```
+
+Open the dashboard and show spending and tokens on Overview, individual requests in Usage, and the sample budgets, unit economics, and provider invoices. Running the SQL again on the same day reuses the request IDs and refreshes the synthetic invoices.
 
 ## Optional terminal walkthrough
 

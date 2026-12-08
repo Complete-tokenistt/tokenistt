@@ -18,6 +18,7 @@ export async function GET(req: NextRequest) {
   if (!getSessionFromRequest(req)) return unauthorizedResponse();
   try {
     const res = await fetch(`${GATEWAY}/v1/providers`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error("Provider discovery failed");
     const body = await res.json();
     const providers = (body.providers ?? [])
       .filter((p: any) => p.available && TEST_MODEL[p.name])
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({
       success: true,
+      request_id: res.headers.get("x-tokenistt-request-id"),
       model: data.model ?? model,
       provider: res.headers.get("x-tokenistt-provider"),
       content: data.choices?.[0]?.message?.content ?? "",

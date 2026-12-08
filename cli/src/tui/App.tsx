@@ -346,7 +346,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
       case 'Agents': return agentsView(d, o);
       case 'Memory': return memoryView(d, o);
       case 'Graph': return graphView(d);
-      case 'Nano': return nanoView();
+      case 'Nano': return nanoView(d);
       case 'FinOps': return finopsView(d, o);
       default: return null;
     }

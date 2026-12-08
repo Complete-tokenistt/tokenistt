@@ -136,7 +136,7 @@ async function main() {
 
   const key = await admin('POST', '/keys', { name: `demo-agent-${Date.now().toString(36)}`, provider: 'anthropic' });
   await admin('PATCH', '/breaker/settings', { mode: 'enforce' });
-  const dashEnv = { ...SECRETS, AUTH_MODE: 'open', OPEN_ORG_ID: '1', GATEWAY_URL: GATEWAY, PUBLIC_GATEWAY_URL: GATEWAY, DATABASE_URL: DEMO_DB };
+  const dashEnv = { ...SECRETS, AUTH_MODE: 'open', TOKENISTT_EXHIBITION: '1', NEXT_PUBLIC_EXPERIMENTAL: '1', OPEN_ORG_ID: '1', GATEWAY_URL: GATEWAY, PUBLIC_GATEWAY_URL: GATEWAY, DATABASE_URL: DEMO_DB };
   const dashDir = join(root, 'apps', 'dashboard');
   if (rebuild) {
     say('Building the dashboard (about a minute; skip next time with: npm run demo -- --no-build)');

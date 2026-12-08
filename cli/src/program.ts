@@ -44,7 +44,9 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       'after',
       [
         '',
+        'Run `tokenistt` inside a Git repository to start Nano V1 and open project status.',
         'New here? Run `tokenistt setup` for a guided walk-through, or by hand, in a Git repository:',
+        '  tokenistt setup --agent-prompt        print a setup prompt to give your AI coding agent',
         '  tokenistt init                       set up this repo (no network needed)',
         '  tokenistt agents connect claude-code track your coding agent (codex, antigravity too)',
         '  tokenistt watch                      follow agent sessions live',
@@ -77,6 +79,26 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerSessions(program, getCtx);
   registerWatch(program, getCtx);
   registerMemory(program, getCtx);
+  program.command('nano')
+    .description('Show repository context and coding conventions selected by local Nano V1')
+    .argument('[task]', 'coding task to retrieve context for')
+    .action(async (task: string | undefined, _opts: unknown, cmd: Command) => {
+      const ctx = getCtx(cmd);
+      const { requireProject } = await import('./store/project.js');
+      const { openDatabase } = await import('./store/db.js');
+      const { extractMemories } = await import('./memory/extract.js');
+      const { buildContext } = await import('./context/engine.js');
+      const { nanoContext } = await import('./memory/nano.js');
+      const project = requireProject(process.cwd());
+      const db = openDatabase(project.repo.root);
+      try {
+        extractMemories(project, db);
+        const context = await nanoContext(project.repo.root, db, buildContext(project, db, { task: task ?? 'Repository orientation' }));
+        ctx.out.result({ context }, () => ctx.out.line(context));
+      } finally {
+        db.close();
+      }
+    });
   registerContext(program, getCtx);
   registerMcp(program, getCtx);
   registerImpact(program, getCtx);

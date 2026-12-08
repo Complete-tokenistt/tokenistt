@@ -8,10 +8,10 @@ import { fmtUsd } from "@/lib/format";
 
 export default function OverviewPage() {
   const [summaryData, setSummaryData] = useState<any>(null);
-  const [anomaliesData, setAnomaliesData] = useState<any[]>([]);
+  const [anomaliesData, setAnomaliesData] = useState<any[] | null>(null);
   const [costCenters, setCostCenters] = useState<any[]>([]);
-  const [shadowAi, setShadowAi] = useState<any[]>([]);
-  const [budgets, setBudgets] = useState<any[]>([]);
+  const [shadowAi, setShadowAi] = useState<any[] | null>(null);
+  const [budgets, setBudgets] = useState<any[] | null>(null);
   const [stoppedRuns, setStoppedRuns] = useState(0);
 
   useEffect(() => {
@@ -24,14 +24,15 @@ export default function OverviewPage() {
   useEffect(() => {
     let mounted = true;
 
-    Promise.all([
+    Promise.allSettled([
       fetch("/api/summary?period=month").then((res) => (res.ok ? res.json() : null)),
       fetch("/api/anomalies?period=7d").then((res) => (res.ok ? res.json() : null)),
       fetch("/api/cost-centers").then((res) => (res.ok ? res.json() : null)),
       fetch("/api/shadow-ai").then((res) => (res.ok ? res.json() : null)),
       fetch("/api/budgets").then((res) => (res.ok ? res.json() : null)),
     ])
-      .then(([sum, anom, cc, sai, bg]) => {
+      .then((results) => {
+        const [sum, anom, cc, sai, bg] = results.map(result => result.status === "fulfilled" ? result.value : null);
         if (mounted) {
           if (sum) setSummaryData(sum);
           if (anom?.anomalies) setAnomaliesData(anom.anomalies);
@@ -51,19 +52,9 @@ export default function OverviewPage() {
 
   const totalSpendUsd = summaryData?.total_spend_usd ?? 0;
 
-  const budgetUsd =
-    budgets.length > 0
-      ? budgets.reduce((acc, b) => acc + (Number(b.budget_usd ?? b.cap_usd) || 0), 0)
-      : 0;
-
-  const budgetUsedPct = budgetUsd > 0 ? (totalSpendUsd / budgetUsd) * 100 : 0;
-  const budgetTone = budgetUsedPct >= 100 ? "breached" : budgetUsedPct >= 85 ? "warning" : null;
-
-  const anomalyCount = anomaliesData.length;
-  const anomaliesToRender = anomaliesData;
-
-  const shadowAiSpendUsd = shadowAi.reduce((acc, s) => acc + (s.amountUsd || 0), 0);
-  const shadowAiCount = shadowAi.length;
+  const budgetAttention = (budgets ?? []).filter(budget => budget.status === "warning" || budget.status === "exceeded").length;
+  const anomaliesToRender = anomaliesData ?? [];
+  const shadowAiSpendUsd = (shadowAi ?? []).reduce((sum, event) => sum + (event.amountUsd || 0), 0);
 
   // Cost centers
   const costCentersToRender = costCenters.map((c) => ({
@@ -76,7 +67,7 @@ export default function OverviewPage() {
   // Providers breakdown
   const providersToRender = (summaryData?.breakdown || []).map((b: any) => {
     const sharePct = totalSpendUsd > 0 ? ((b.spend_usd ?? 0) / totalSpendUsd) * 100 : 0;
-    const pName = b.provider || "OpenAI";
+    const pName = b.provider || "Unknown";
     return {
       provider: pName.toLowerCase(),
       label: pName.charAt(0).toUpperCase() + pName.slice(1),
@@ -104,58 +95,30 @@ export default function OverviewPage() {
         </div>
       )}
 
-      {budgetTone && (
+      {budgetAttention > 0 && (
         <div className="dash-section">
-          <div
-            className="dash-alert-banner"
-            style={
-              budgetTone === "breached"
-                ? { background: "oklch(0.577 0.245 27 / 0.10)", borderColor: "oklch(0.577 0.245 27 / 0.35)" }
-                : undefined
-            }
-          >
-            <span
-              className="mono dash-alert-tag"
-              style={
-                budgetTone === "breached"
-                  ? { color: "var(--red)", borderColor: "oklch(0.577 0.245 27 / 0.45)" }
-                  : undefined
-              }
-            >
-              {budgetTone === "breached" ? "BREACHED" : "WARNING"}
-            </span>
-            <span style={{ fontSize: 14.5, color: "var(--fg-1)" }}>
-              Workspace is at <strong>{budgetUsedPct.toFixed(1)}%</strong> of its {fmtUsd(budgetUsd)} monthly cap
-            </span>
-            <Link href="/budgets" className="btn btn-ghost btn-sm" style={{ marginLeft: "auto" }}>
-              Review →
-            </Link>
+          <div className="dash-alert-banner">
+            <span>{budgetAttention} {budgetAttention === 1 ? "budget needs" : "budgets need"} attention.</span>
+            <Link href="/budgets" className="btn btn-ghost btn-sm">Review budgets →</Link>
           </div>
         </div>
       )}
 
       <div className="card dash-kpi-grid" style={{ marginBottom: 24 }}>
         <Kpi
-          label="Spend MTD"
-          value={
-            <>
-              <span className="violet">$</span>
-              {totalSpendUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </>
-          }
-          sub={`${summaryData?.total_requests ?? 0} requests this month`}
+          label="Spending this month"
+          value={summaryData ? fmtUsd(totalSpendUsd) : "—"}
+          sub={summaryData
+            ? `${summaryData.total_requests.toLocaleString()} requests · ${(summaryData.total_tokens ?? 0).toLocaleString()} tokens`
+            : "Spending summary unavailable"}
           accent
         />
+        <Kpi label="Budgets to review" value={budgets ? String(budgetAttention) : "—"} sub="Near or over their limits" />
+        <Kpi label="Unusual spending" value={anomaliesData ? String(anomaliesData.length) : "—"} sub="Last seven days" />
         <Kpi
-          label="Budget utilization"
-          value={`${budgetUsedPct.toFixed(1)}%`}
-          sub={budgetUsd > 0 ? `${fmtUsd(totalSpendUsd)} / ${fmtUsd(budgetUsd)} cap` : "no budget set — add one under Budgets"}
-        />
-        <Kpi label="Anomaly alerts" value={String(anomalyCount)} sub=">3× 30-day average" />
-        <Kpi
-          label="Shadow AI exposure"
-          value={fmtUsd(shadowAiSpendUsd)}
-          sub={`${shadowAiCount} unreviewed events`}
+          label="Flagged request cost"
+          value={shadowAi ? fmtUsd(shadowAiSpendUsd) : "—"}
+          sub={shadowAi ? `${shadowAi.length} recent records` : "Flagged requests unavailable"}
           style={{ borderRight: "none" }}
         />
       </div>

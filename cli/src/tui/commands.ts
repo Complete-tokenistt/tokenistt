@@ -10,7 +10,7 @@ export const COMMANDS: CommandSpec[] = [
   { name: 'agents', hint: 'Coding agents and their sessions', screen: 'Agents' },
   { name: 'memory', hint: 'What the project remembers', screen: 'Memory' },
   { name: 'graph', hint: 'Codebase knowledge graph', screen: 'Graph' },
-  { name: 'nano', hint: 'Nano (not built yet)', screen: 'Nano' },
+  { name: 'nano', hint: 'Local Nano model and context cache', screen: 'Nano' },
   { name: 'finops', hint: 'Spend, models and budgets from your gateway', screen: 'FinOps' },
   { name: 'search', hint: 'Search symbols, files and memory', arg: '<text>' },
   { name: 'refresh', hint: 'Reload data now' },
@@ -20,7 +20,7 @@ export const COMMANDS: CommandSpec[] = [
 ];
 
 /** Every real CLI command. A test keeps this in step with the program, so typing one at the prompt runs it. */
-export const CLI_COMMANDS = ['setup', 'login', 'logout', 'auth', 'connect', 'disconnect', 'connection', 'doctor', 'init', 'map', 'graph', 'agents', 'sessions', 'watch', 'memory', 'context', 'mcp', 'impact', 'changes', 'search', 'embeddings', 'analyze', 'sync', 'usage', 'cost', 'models', 'providers', 'policy', 'optimize', 'breaker'];
+export const CLI_COMMANDS = ['setup', 'login', 'logout', 'auth', 'connect', 'disconnect', 'connection', 'doctor', 'init', 'map', 'graph', 'agents', 'sessions', 'watch', 'memory', 'nano', 'context', 'mcp', 'impact', 'changes', 'search', 'embeddings', 'analyze', 'sync', 'usage', 'cost', 'models', 'providers', 'policy', 'optimize', 'breaker'];
 export const CLI_HELP: Array<[string, string]> = [
   ['init', 'set up this repository (creates .tokenistt/)'], ['map', 'build the codebase knowledge graph'], ['graph --open', 'explore the graph in your browser'],
   ['search <text>', 'find symbols and files'], ['impact <target>', 'what a change could affect'], ['changes', 'what changed and what it touches'],
@@ -69,6 +69,7 @@ export function parse(text: string): Action {
   const name = head.toLowerCase();
   const spec = COMMANDS.find((c) => c.name === name) ?? COMMANDS.find((c) => c.name.startsWith(name) && name.length > 0);
   if (!spec) return { kind: 'unknown', text: t };
+  if (name === 'nano' && rest.length) return fromText(t.slice(1));
   if (spec.screen) return { kind: 'screen', screen: spec.screen };
   switch (spec.name) {
     case 'search': return rest.join(' ') ? { kind: 'search', query: rest.join(' ') } : { kind: 'unknown', text: '/search needs some text' };
@@ -85,6 +86,9 @@ function fromText(t: string): Action {
   if (words.length === 1 && /^(--?h(elp)?|help|\?)$/i.test(first)) return { kind: 'help' };
   const screen = COMMANDS.find((c) => c.screen && c.name === first.toLowerCase());
   if (words.length === 1 && screen?.screen) return { kind: 'screen', screen: screen.screen };
+  if (first === 'nano' && words[1] && !words[1].startsWith('-')) {
+    return { kind: 'cli', args: ['nano', words.slice(1).join(' ').replace(/^(["'])(.*)\1$/, '$2')] };
+  }
   // Adding a provider key reads it from stdin, which the app cannot give a child safely.
   if (first === 'providers' && words[1] === 'add') return { kind: 'terminal', command: 'providers add', line: words.join(' ') };
   if (CLI_COMMANDS.includes(first)) return NEEDS_TERMINAL.has(first) ? { kind: 'terminal', command: first, line: words.join(' ') } : { kind: 'cli', args: words };

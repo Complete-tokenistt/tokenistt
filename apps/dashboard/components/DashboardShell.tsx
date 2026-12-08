@@ -1,22 +1,15 @@
 "use client";
 
-// Ported from the tokenistt marketing-site dashboard preview
-// (src/components/dashboard/DashboardLayout.jsx). Converted from
-// react-router (NavLink/useLocation/Outlet) to Next.js (Link/usePathname),
-// and Clerk's useUser() dropped — this app has no auth yet, so
-// workspace/firstName are static placeholders instead of pulled from a
-// signed-in user.
-
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_GROUPS, SECTION_META } from "@/lib/navConfig";
 import Tour from "@/components/Tour";
+import TokenisttBrand from "@/components/TokenisttBrand";
 import { buildTourSteps } from "@/lib/tourSteps";
-import { IconBell, IconHelp, IconMoon, IconRocket, IconSearch, IconSun } from "@/components/icons";
+import { IconBell, IconHelp, IconMoon, IconRocket, IconSun } from "@/components/icons";
 
 const THEME_KEY = "tokenistt-dash-theme";
-const TOUR_SEEN_KEY = "tokenistt-dash-tour-seen";
 const WORKSPACE = "workspace";
 const FIRST_NAME = "there";
 
@@ -43,25 +36,17 @@ function getInitialTheme(): "light" | "dark" {
 
 export default function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">(getInitialTheme);
+  const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const [tourOpen, setTourOpen] = useState(false);
   const pathname = usePathname();
 
-  useEffect(() => {
-    window.localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
-
-  useEffect(() => {
-    if (!window.localStorage.getItem(TOUR_SEEN_KEY)) {
-      const t = setTimeout(() => setTourOpen(true), 500);
-      return () => clearTimeout(t);
-    }
-  }, []);
+  useEffect(() => { setTheme(getInitialTheme()); }, []);
 
   const safePathname = pathname ?? "/";
   const [user, setUser] = useState<{ email: string; role: string } | null>(null);
   const [openMode, setOpenMode] = useState(false);
+  const [exhibition, setExhibition] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -70,12 +55,14 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         if (data?.authenticated && data.user) {
           setUser(data.user);
           setOpenMode(!!data.open);
+          setExhibition(!!data.exhibition);
         } else {
           setUser(null);
+          setExhibition(false);
         }
       })
       .catch(() => {});
-  }, [pathname]);
+  }, [safePathname]);
 
   async function handleSignOut() {
     try {
@@ -111,8 +98,16 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const meta = SECTION_META[safePathname] || SECTION_META["/"];
-  const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
+  const meta = safePathname === "/cli/connect"
+    ? { title: "Connect Tokenistt CLI", desc: "Approve this device to connect your terminal and dashboard." }
+    : SECTION_META[safePathname] || SECTION_META["/"];
+  const activeGroup = NAV_GROUPS.find(group => group.items.some(item => item.href === safePathname));
+  const currentItem = activeGroup?.items.find(item => item.href === safePathname);
+  function toggleTheme() {
+    const next = theme === "light" ? "dark" : "light";
+    setTheme(next);
+    window.localStorage.setItem(THEME_KEY, next);
+  }
 
   function notify(message: string) {
     const id = Date.now() + Math.random();
@@ -122,7 +117,6 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
   function closeTour() {
     setTourOpen(false);
-    window.localStorage.setItem(TOUR_SEEN_KEY, "true");
   }
 
   return (
@@ -135,19 +129,14 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
       <div className="dash-shell" data-theme={theme}>
         <div className="dash-topbar">
           <div className="dash-topbar-inner">
-            <button type="button" className="dash-mobile-toggle" onClick={() => setMobileNavOpen((v) => !v)} aria-label="Toggle navigation">
+            <button type="button" className="dash-mobile-toggle" onClick={() => setMobileNavOpen((v) => !v)} aria-label="Toggle navigation" aria-expanded={mobileNavOpen}>
               <span /><span /><span />
             </button>
 
             <div className="dash-topbar-crumb" data-tour="tour-crumb">
-              <span className="mono dash-topbar-workspace">{user?.email ? user.email.split("@")[0] : WORKSPACE}</span>
+              <span className="mono dash-topbar-workspace">{exhibition ? "Demo workspace" : user?.email ? user.email.split("@")[0] : "Workspace"}</span>
               <span className="dash-topbar-sep">/</span>
               <span className="mono dash-topbar-section">{meta.title}</span>
-            </div>
-
-            <div className="dash-topbar-search" data-tour="tour-search">
-              <IconSearch />
-              <input readOnly placeholder="Search requests, keys, teams… (⌘K)" />
             </div>
 
             <div className="dash-topbar-actions">
@@ -172,7 +161,7 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
               )}
               <Link href="/onboarding" className="btn btn-ghost btn-sm" data-tour="tour-getstarted">
                 <IconRocket />
-                Onboarding
+                Get started
               </Link>
               <Link href="/docs" className="btn btn-ghost btn-sm">
                 Docs
@@ -180,10 +169,9 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
               <button type="button" className="dash-icon-btn" aria-label="Take a tour" title="Take a tour" onClick={() => setTourOpen(true)}>
                 <IconHelp />
               </button>
-              <button type="button" className="dash-icon-btn" aria-label="Notifications">
+              <Link href="/alerts" className="dash-icon-btn" aria-label="Alerts">
                 <IconBell />
-                <span className="dash-icon-dot" />
-              </button>
+              </Link>
               <button
                 type="button"
                 className="dash-theme-toggle"
@@ -201,38 +189,25 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
         <div className="dash-body">
           <aside className={`dash-sidebar${mobileNavOpen ? " open" : ""}`}>
-            <div className="dash-sidebar-scroll">
-              {NAV_GROUPS.map((group) => (
-                <div className="dash-nav-group" key={group.label} data-tour={`tour-group-${group.label}`}>
-                  <div className="mono dash-nav-label">{group.label}</div>
-                  {group.items.map((item) => {
-                    const active = item.href === "/" ? safePathname === "/" : safePathname.startsWith(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        className={`dash-nav-item${active ? " active" : ""}`}
-                        onClick={() => setMobileNavOpen(false)}
-                      >
-                        <item.icon />
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-
-            <div className="dash-sidebar-foot">
-              <div className="dash-plan-card" data-tour="tour-plancard">
-                <div className="mono" style={{ fontSize: 11.5, color: "var(--violet)", letterSpacing: "0.05em" }}>SELF-HOSTED</div>
-                <div style={{ fontSize: 13.5, color: "var(--fg-2)", marginTop: 4, lineHeight: 1.5 }}>
-                  Open-source AI cost visibility and governance, running on your own gateway and database.
-                </div>
-                <button type="button" className="mono dash-link-btn" style={{ marginTop: 10 }} onClick={() => setTourOpen(true)}>
-                  ↻ Retake the tour
-                </button>
-              </div>
+            <nav className="dash-sidebar-scroll" aria-label="Workspace">
+              <Link href="/" className="dash-product-name" onClick={() => setMobileNavOpen(false)}><TokenisttBrand /></Link>
+              {NAV_GROUPS.map(group => {
+                const home = group.items[0];
+                const active = group === activeGroup;
+                return (
+                  <Link key={group.label} href={home.href} data-tour={`tour-group-${group.label}`}
+                    className={`dash-nav-item${active ? " active" : ""}`}
+                    aria-current={active ? "location" : undefined}
+                    onClick={() => setMobileNavOpen(false)}>
+                    <home.icon />
+                    <span>{group.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+            <div className="dash-sidebar-foot" data-tour="tour-plancard">
+              <Link className="dash-nav-item" href="/docs">Documentation</Link>
+              <Link className="dash-nav-item" href="/onboarding">{exhibition ? "Exhibition walkthrough" : "Get started"}</Link>
             </div>
           </aside>
 
@@ -240,24 +215,28 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
 
           <main className="dash-main">
             <div className="dash-page-head">
-              <div className="eyebrow">
-                <span className="num">{meta.kicker}</span>
-                <span className="bar" />
-                <span>tokenistt · {WORKSPACE}</span>
-              </div>
               <div className="dash-page-head-row">
                 <div>
-                  <h1 className="dash-page-title">{safePathname === "/" ? <>Welcome back, {FIRST_NAME}</> : meta.title}</h1>
+                  <h1 className="dash-page-title">{currentItem?.label ?? meta.title}</h1>
                   <p className="dash-page-desc">{meta.desc}</p>
                 </div>
               </div>
             </div>
 
+            {activeGroup && activeGroup.items.length > 1 && (
+              <nav className="dash-view-nav" aria-label={activeGroup.label}>
+                {activeGroup.items.map(item => (
+                  <Link key={item.href} href={item.href} aria-current={item.href === safePathname ? "page" : undefined}>
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+            )}
             {children}
           </main>
         </div>
 
-        <div className="dash-toast-stack">
+        <div className="dash-toast-stack" role="status">
           {toasts.map((t) => (
             <div key={t.id} className="dash-toast mono">✓ {t.message}</div>
           ))}

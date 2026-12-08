@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool, isDbAvailable } from "@/lib/db";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
 import { dbUnavailable } from "@/lib/db-unavailable";
+import { CHATBOT_PRESETS, type ChatbotEconomics } from "@/lib/chatbot-economics";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -12,6 +13,41 @@ export async function GET(req: NextRequest) {
 
   try {
     const pool = getPool();
+    if (req.nextUrl.searchParams.get("view") === "chatbots") {
+      const { rows } = await pool.query<{
+        id: ChatbotEconomics["id"]; completed: string; priced: string; spend: string; average: string | null;
+      }>(
+        `WITH completed AS (
+           SELECT COALESCE(p.slug, t.project_tag) AS chatbot, t.cost_usd, t.cost_status
+             FROM transactions t
+             LEFT JOIN projects p ON p.id = t.project_id AND p.organization_id = t.organization_id
+            WHERE t.organization_id = $1 AND t.created_at >= now() - interval '30 days'
+              AND t.created_at <= now() AND t.status = 'success'
+         )
+         SELECT chatbot AS id, count(*)::text AS completed,
+                count(*) FILTER (WHERE cost_status = 'ok')::text AS priced,
+                COALESCE(sum(cost_usd) FILTER (WHERE cost_status = 'ok'), 0)::text AS spend,
+                avg(cost_usd) FILTER (WHERE cost_status = 'ok') AS average
+           FROM completed
+          WHERE chatbot = ANY($2::text[])
+          GROUP BY chatbot`,
+        [session.orgId, CHATBOT_PRESETS.map(item => item.id)],
+      );
+      const chatbots: ChatbotEconomics[] = CHATBOT_PRESETS.map(({ id }) => {
+        const row = rows.find(item => item.id === id);
+        return {
+          id,
+          completed: Number(row?.completed ?? 0),
+          priced: Number(row?.priced ?? 0),
+          spend: Number(row?.spend ?? 0),
+          costPerReply: row?.average == null ? null : Number(row.average),
+        };
+      });
+      return NextResponse.json({ chatbots, updatedAt: new Date().toISOString() }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     await pool.query(`
       CREATE TABLE IF NOT EXISTS unit_metrics (
         id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

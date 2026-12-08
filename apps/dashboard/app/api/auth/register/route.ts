@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool, isDbAvailable } from '@/lib/db';
-import { hashPassword, signJwt } from '@/lib/auth';
+import { hashPassword, isOpenMode, signJwt } from '@/lib/auth';
+
+export async function GET() {
+  if (isOpenMode() || !(await isDbAvailable())) return NextResponse.json({ available: false });
+
+  try {
+    const existing = await getPool().query("SELECT 1 FROM users WHERE password_hash IS NOT NULL LIMIT 1");
+    return NextResponse.json({ available: existing.rows.length === 0 });
+  } catch {
+    return NextResponse.json({ available: false });
+  }
+}
 
 /**
  * First-admin bootstrap only.
