@@ -65,6 +65,8 @@ export async function markKeyResult(keyId: string | null, ok: boolean, error?: s
   } catch { /* best effort */ }
 }
 
+export class WorkspaceNotFoundError extends Error {}
+
 export async function addProviderKey(args: {
   organizationId: string;
   workspaceId?: string | null;
@@ -75,10 +77,15 @@ export async function addProviderKey(args: {
 }): Promise<{ id: string }> {
   const { rows } = await getPool().query<{ public_id: string }>(
     `INSERT INTO provider_keys (organization_id, workspace_id, provider, label, encrypted_key, priority)
-     VALUES ($1,$2,$3,$4,$5,$6) RETURNING public_id::text`,
+     SELECT $1, w.id, $3, $4, $5, $6
+       FROM (VALUES ($2::text)) AS requested(workspace_id)
+       LEFT JOIN workspaces w ON w.id::text = requested.workspace_id AND w.organization_id = $1
+       WHERE requested.workspace_id IS NULL OR w.id IS NOT NULL
+     RETURNING public_id::text`,
     [args.organizationId, args.workspaceId ?? null, args.provider, args.label ?? 'default',
      encryptApiKey(args.apiKey, args.organizationId), args.priority ?? 100]
   );
+  if (!rows.length) throw new WorkspaceNotFoundError('Workspace not found');
   return { id: rows[0].public_id };
 }
 

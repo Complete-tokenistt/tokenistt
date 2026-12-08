@@ -205,7 +205,7 @@ export async function authenticateRequest(
         vk.id                                        AS vk_id,
         vk.public_id::text                           AS vk_public_id,
         vk.organization_id::text                     AS org_id,
-        vk.workspace_id::text                        AS workspace_id,
+        ws.id::text                                  AS workspace_id,
         COALESCE(ws.cost_center, 'default')          AS cost_center,
         vk.budget_cap_usd::text                      AS budget_cap_usd,
         vk.budget_period                             AS budget_period,
@@ -219,6 +219,7 @@ export async function authenticateRequest(
             SELECT SUM(t.cost_usd)::text
             FROM   transactions t
             WHERE  t.virtual_key_id = vk.id
+              AND  t.organization_id = vk.organization_id
               AND  CASE vk.budget_period
                      WHEN 'daily'   THEN t.created_at >= date_trunc('day',  now())
                      WHEN 'monthly' THEN t.created_at >= date_trunc('month', now())
@@ -227,7 +228,7 @@ export async function authenticateRequest(
           ), '0'
         )                                            AS budget_used_usd
       FROM  virtual_keys  vk
-      LEFT  JOIN workspaces ws ON ws.id = vk.workspace_id
+      LEFT  JOIN workspaces ws ON ws.id = vk.workspace_id AND ws.organization_id = vk.organization_id
       WHERE (vk.key_hash = $1 OR vk.key_prefix = $2)
       LIMIT 1
       `,
