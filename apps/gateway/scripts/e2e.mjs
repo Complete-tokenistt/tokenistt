@@ -98,6 +98,7 @@ async function main() {
     && connectionOptions.options?.some(option => option.model === 'mock:echo' && option.source === 'mock'));
   const modelConnectionsBad = await fetch(`${BASE}/v1/model-connections`, { headers: { authorization: 'Bearer tktt_live_wrong_wrong_wrong' } });
   check('model connections require a valid key', modelConnectionsBad.status === 401);
+  check('model connections apply a rate limit before key lookup', !!modelConnectionsBad.headers.get('ratelimit'));
 
   const ok = await chat(token, { model: 'mock:echo', messages: msg('hello e2e') }, { 'x-tokenistt-feature': 'search', 'x-tokenistt-repo': 'acme/api' });
   check('chat completion succeeds through the pipeline', ok.status === 200 && ok.json?.choices?.[0]?.message?.content?.includes('hello e2e'), JSON.stringify(ok.json)?.slice(0, 200));

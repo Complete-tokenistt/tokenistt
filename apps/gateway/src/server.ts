@@ -15,6 +15,7 @@
 import helmet from 'helmet';
 import cors from 'cors';
 import express, { Request, Response, NextFunction } from 'express';
+import rateLimit from 'express-rate-limit';
 import { config }                                   from 'dotenv';
 import { existsSync }                               from 'fs';
 import { timingSafeEqual }                          from 'node:crypto';
@@ -244,7 +245,15 @@ app.get('/v1/models', (_req: Request, res: Response) => {
   res.json({ object: 'list', data });
 });
 
-app.get('/v1/model-connections', async (req: Request, res: Response, next: NextFunction) => {
+const modelDiscoveryLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: { type: 'rate_limit_error', message: 'Too many model discovery requests. Try again in a minute.' } },
+});
+
+app.get('/v1/model-connections', modelDiscoveryLimiter, async (req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const bearer = req.headers.authorization?.match(/^Bearer (tktt_\S+)$/);
