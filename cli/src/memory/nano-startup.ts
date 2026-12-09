@@ -12,7 +12,7 @@ import { buildContext, toMarkdown } from '../context/engine.js';
 import { openDatabase } from '../store/db.js';
 import type { Project } from '../store/project.js';
 import { extractMemories } from './extract.js';
-import { NANO_KEEP_ALIVE, NANO_MODEL, NANO_MODELFILE, NANO_WINDOW, nanoStandards } from './nano.js';
+import { NANO_KEEP_ALIVE, NANO_MIN_CONTEXT, nanoProfile, nanoStandards } from './nano.js';
 
 const BIN = fileURLToPath(new URL('../../bin/tokenistt.js', import.meta.url));
 const URL_BASE = 'http://127.0.0.1:11434';
@@ -69,7 +69,7 @@ async function ollama(path: string, body?: object, timeout = 1500): Promise<Resp
   });
 }
 
-async function warmModel(modelfile: string, env: NodeJS.ProcessEnv): Promise<void> {
+async function warmModel(model: string, modelfile: string, env: NodeJS.ProcessEnv): Promise<void> {
   const running = async () => (await ollama('/api/version').catch(() => undefined))?.ok === true;
   const localEnv = { ...env, OLLAMA_HOST: URL_BASE };
   if (!(await running())) {
@@ -84,13 +84,13 @@ async function warmModel(modelfile: string, env: NodeJS.ProcessEnv): Promise<voi
     }
     if (!(await running())) throw new Error('Ollama did not start on loopback');
   }
-  const installed = await ollama('/api/show', { model: NANO_MODEL });
+  const installed = await ollama('/api/show', { model });
   if (installed.status === 404) {
-    await runFile('ollama', ['create', NANO_MODEL, '-f', modelfile], { env: localEnv, windowsHide: true, timeout: 240_000 });
+    await runFile('ollama', ['create', model, '-f', modelfile], { env: localEnv, windowsHide: true, timeout: 240_000 });
   } else if (!installed.ok) {
     throw new Error(`Ollama model lookup returned HTTP ${installed.status}`);
   }
-  const loaded = await ollama('/api/generate', { model: NANO_MODEL, stream: false, keep_alive: NANO_KEEP_ALIVE, options: { num_ctx: NANO_WINDOW } }, 60_000);
+  const loaded = await ollama('/api/generate', { model, stream: false, keep_alive: NANO_KEEP_ALIVE, options: { num_ctx: NANO_MIN_CONTEXT } }, 60_000);
   if (!loaded.ok) throw new Error(`Ollama model load returned HTTP ${loaded.status}`);
   await loaded.json();
 }
@@ -100,13 +100,14 @@ export async function startNano(project: Project, ctx: Context): Promise<{ loade
   const dir = join(project.dir, 'nano');
   const backups = join(dir, 'backups');
   const modelfile = join(dir, 'Modelfile');
+  const profile = nanoProfile(ctx.env);
   const issues: string[] = [];
   const configured: string[] = [];
   let loaded = false;
   mkdirSync(dir, { recursive: true });
-  save(modelfile, NANO_MODELFILE);
+  save(modelfile, profile.modelfile);
 
-  const warming = warmModel(modelfile, ctx.env).then(() => { loaded = true; }, (error: unknown) => {
+  const warming = warmModel(profile.name, modelfile, ctx.env).then(() => { loaded = true; }, (error: unknown) => {
     issues.push(`Nano model: ${error instanceof Error && 'code' in error && error.code === 'ENOENT' ? 'Ollama is missing from PATH' : error instanceof Error ? error.message : String(error)}`);
   });
   try {
