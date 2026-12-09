@@ -125,8 +125,8 @@ The prompt at the bottom is always live. Type a question to search the graph and
 | Screen | Shows |
 |---|---|
 | Home | Project and agent status, plus a live activity feed that narrates real changes (sessions starting, errors, new memories, gateway up or down) |
-| Agents | Connected agents and their sessions: state, tokens, estimated cost, files changed, tests |
-| Memory | What the project remembers; stale entries are marked `?` |
+| Agents | Connected agents and their sessions. Open a session for its models, estimated cost, files changed and tests |
+| Memory | What the project remembers. Stale entries are marked `?`. Open an entry to read it in full |
 | Graph | Node and relationship counts, largest areas, most depended-on symbols |
 | Nano | Placeholder. Not built yet; shows nothing measured |
 | FinOps | Tabs for **Overview**, **Models**, **Daily**, **Weekly** and **Sessions**: tokens and cost from your gateway's ledger (needs `tokenistt login`), and, separately, coding-agent usage recorded on this machine. Weeks start on Monday (UTC). Switch tabs with `[` and `]`, the arrow keys on an empty prompt, or a click |
@@ -134,6 +134,7 @@ The prompt at the bottom is always live. Type a question to search the graph and
 | Key | Action |
 |---|---|
 | Type + Enter | Plain text searches the graph and memory; text starting with `/` runs a command (`/agents`, `/finops`, `/search`, `/refresh`, `/clear`, `/help`, `/quit`) |
+| Enter on an empty prompt | Open the selected session or memory. Scroll to read more and press Esc to return |
 | `Tab` / `Shift+Tab` | Next / previous screen (completes a command while typing `/…`) |
 | `Ctrl+K` | Command palette |
 | Up / Down, PgUp / PgDn, mouse wheel | Select or scroll. `Home` / `End` go to the oldest / newest |
@@ -307,10 +308,10 @@ Macros are not expanded, so macro-heavy C and C++ report syntax errors and yield
 - **Shapes and colour.** Folders are rings, files and functions are small dots, classes, components, API routes and tables are squares, and each kind has its own colour. Rings and outlines take the colour of their area (the top-level folders listed under **Areas**, which you can switch off one by one).
 - **Lines.** Curved arrows point from the thing that depends to the thing it depends on, coloured by relationship (imports, calls, extends, reads, writes and so on). Strong lines are stated in the code; paler ones are inferred from names. With hundreds of things open, only the strongest connections between areas are drawn; select or hover something to see all of its own.
 - **Layouts.** *Clusters* (force-directed, with areas kept apart), *Radial* (folders nest in rings, relationships drawn across) and *Layers* (one band per folder depth).
-- **Find and inspect.** Press `/` to search by file, symbol, route or table; the viewer opens the path to it. Click anything to highlight what it is connected to (amber out, green in) and open the inspector with its source reference (`path:line-line`), what uses it, what it uses and its recent commits. **Used by** / **Uses** light up everything affected, hop by hop. **Isolate** shows only that node and what it is directly connected to, taken straight from its recorded relationships.
+- **Find and inspect.** Press `/` to search by file, symbol, route or table. Use Up and Down to choose a result and Enter to open it. Esc dismisses search. Click a node to highlight what it is connected to (amber out, green in) and open the inspector with its source reference (`path:line-line`), incoming and outgoing relationships, and recent commits. **Used by** / **Uses** light up everything affected, hop by hop. **Isolate** shows the node and its direct relationships.
 - **Navigate.** Scroll to zoom, drag to pan, **Fit** to see everything, **Focus** to zoom to a node, and the minimap to jump around (click or drag).
 
-Every line drawn is a real relationship from the graph: folder-level lines are the counted sum of the relationships between what is inside, and nothing is added for layout. Filters only hide things on screen.
+Every line drawn is a real relationship from the graph: folder-level lines are the counted sum of the relationships between what is inside, and nothing is added for layout. Filters only hide things on screen. On small screens, open **Filters** to change the layout or view areas, connections and recent changes.
 
 The viewer needs no network. It listens only on `127.0.0.1`, requires the random token in the URL it prints, and can't change anything.
 
@@ -442,6 +443,7 @@ endpoint). Dashboard tokens expire; `tokenistt auth status` shows when, and `doc
 | Command | What it does |
 |---|---|
 | `tokenistt setup` | Guided first-time setup: repository, project, agent hooks, optional code map, optional gateway, then a check. Safe to re-run. `--yes`, `--agents <list>`, `--map`, `--no-gateway` |
+| `tokenistt test-request` | Send a short request to verify the gateway and model. Uses the saved virtual API key, or `TOKENISTT_API_KEY`. Use `--list` to find models, `--model <id>` to choose one, and `--dashboard-url <url>` for a link to the exact request. Without a model, the command uses the mock model when available |
 | `tokenistt run <agent>` | Start `claude-code`, `codex` or `antigravity` in this terminal with tracking on; summary when it exits. Claude Code also gets a live status line. `--yes`, `--no-status`; the agent's own options go after `--` |
 | `tokenistt statusline` | The one-line session status Claude Code shows (used by `run`; reads its session JSON on stdin) |
 | `tokenistt init` | Set up this repository: `.tokenistt/` and the local database. Safe to re-run; needs no network |

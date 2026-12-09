@@ -61,9 +61,9 @@ npm run scan
 - **Gateway usage check**: set `GATEWAY_URL` to your Tokenistt gateway's
   `/internal/usage` endpoint. With it unset, every AI expense with no matched
   corporate usage is (correctly) treated as shadow.
-- **Dashboard**: set `DASHBOARD_URL` (the Prompt 7 Next.js app). Findings are
-  POSTed to `${DASHBOARD_URL}/api/shadow-ai/scan` and merged into the Shadow-AI
-  view.
+- **Expense findings**: the scanner writes local JSON and JSONL exports. Automatic
+  import into the shared dashboard is unsupported. The dashboard shows the
+  signed-in organization's flagged gateway transactions.
 
 ## Notes
 

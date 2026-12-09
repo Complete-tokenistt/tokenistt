@@ -1,14 +1,33 @@
 import express, { type Request, type Response, type NextFunction } from "express";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { selectBackend } from "./backends";
+import { SERVICE_TOKEN, validServiceToken } from "./config";
 import { CredentialService } from "./service";
 import { HttpError } from "./types";
 
 const app = express();
+const digest = (value: string) => createHash("sha256").update(value).digest();
+const expectedDigest = digest(SERVICE_TOKEN);
+app.use("/v1/credentials", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  if (!validServiceToken()) {
+    res.status(503).json({ error: "Credential service is unavailable" });
+    return;
+  }
+  const authorization = req.get("authorization") || "";
+  const token = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(authorization)?.[1];
+  if (!token || !timingSafeEqual(digest(token), expectedDigest)) {
+    res.set("WWW-Authenticate", 'Bearer realm="credential-manager"');
+    res.status(401).json({ error: "A valid service token is required" });
+    return;
+  }
+  next();
+});
 app.use(express.json());
 
 const service = new CredentialService(selectBackend());
 
-// orgId is always a path param and strictly validated — never crosses orgs.
+// Service callers are trusted operators; each operation must specify an organization namespace.
 const ORG_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 app.get("/health", (_req, res) => res.json({ ok: true, backend: selectBackend().name }));

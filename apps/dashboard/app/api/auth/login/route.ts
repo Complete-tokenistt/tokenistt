@@ -59,7 +59,8 @@ export async function POST(req: NextRequest) {
     const { rows } = await pool.query(
       `SELECT id::text, public_id::text, organization_id::text, email, password_hash, role
        FROM users
-       WHERE email = $1
+       WHERE email = $1 AND password_hash IS NOT NULL
+       ORDER BY id
        LIMIT 1`,
       [email.toLowerCase()]
     );

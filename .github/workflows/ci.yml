@@ -36,11 +36,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
+      - run: npm run test:integration -w apps/dashboard
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -e packages/sdk-python
       - run: python packages/sdk-python/tests/smoke.py
       - run: npm run test:e2e -w apps/gateway
+      - run: npm run test:invitations -w apps/dashboard
 
   cli:
     # node:sqlite needs Node 22.13+; build-test stays on Node 20 for the gateway and skips these tests.

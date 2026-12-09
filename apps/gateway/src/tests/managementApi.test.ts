@@ -8,6 +8,7 @@ import { managementRouter } from '../routes/management.js';
 import { getPool } from '../db/pool.js';
 import { requestFingerprint, createApproval } from '../services/approvals.js';
 import { hashToken } from '../services/keyManager.js';
+import { authenticateRequest, AuthError } from '../db/auth.js';
 
 const hasDb = !!process.env.DATABASE_URL;
 const sfx = randomUUID().slice(0, 8);
@@ -149,6 +150,22 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     assert.equal(proj.json.team_id, team.json.id);
   });
 
+  it('resource creation only accepts references owned by the caller organization', async () => {
+    const ownerA = jwt(orgA, 'owner');
+    const ownerB = jwt(orgB, 'owner');
+    const ws = await call('POST', '/workspaces', { token: ownerB, body: { name: 'Foreign workspace', cost_center: 'FOREIGN' } });
+    assert.equal(ws.status, 201);
+    const team = await call('POST', '/teams', { token: ownerB, body: { name: 'Foreign team', slug: 'foreign-team' } });
+    assert.equal(team.status, 201);
+    assert.equal((await call('POST', '/keys', { token: ownerA, body: { name: 'foreign key', workspace_id: ws.json.id } })).status, 404);
+    assert.equal((await call('POST', '/provider-keys', { token: ownerA, body: { workspace_id: ws.json.id, provider: 'openai', api_key: 'fixture-provider-key' } })).status, 404);
+    assert.equal((await call('POST', '/projects', { token: ownerA, body: { name: 'Foreign project', slug: 'foreign-project', team_id: team.json.id } })).status, 404);
+    assert.equal((await call('POST', '/budgets', { token: ownerA, body: { scope_type: 'organization', scope_id: orgB, cap_usd: 10 } })).status, 404);
+    assert.equal((await call('POST', '/budgets', { token: ownerA, body: { scope_type: 'team', scope_id: team.json.id, cap_usd: 10 } })).status, 404);
+    assert.equal((await call('POST', '/keys', { token: ownerB, body: { name: 'usable key', workspace_id: ws.json.id } })).status, 201);
+    assert.equal((await call('POST', '/budgets', { token: ownerB, body: { scope_type: 'team', scope_id: team.json.id, cap_usd: 10 } })).status, 201);
+  });
+
   it('approvals: only authorised roles decide; cross-org and double decisions are refused', async () => {
     const pool = getPool();
     const vk = (await pool.query(`INSERT INTO virtual_keys (organization_id, name, key_prefix, key_hash) VALUES ($1,'a','p','h') RETURNING id`, [orgA])).rows[0].id;
@@ -233,6 +250,8 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     const dev = jwt(orgA, 'developer');
     const k = await call('POST', '/keys', { token: dev, body: { name: `rv-${sfx}` } });
     assert.equal(k.status, 201);
+    const authorization = `Bearer ${k.json.token}`;
+    assert.equal((await authenticateRequest(authorization)).organizationId, BigInt(orgA));
     const list = await call('GET', '/keys', { token: jwt(orgA, 'viewer') });
     const row = list.json.find((x: any) => x.id === k.json.id);
     assert.ok(row && row.status === 'active' && !JSON.stringify(list.json).includes(k.json.token), 'listed without secret');
@@ -240,6 +259,7 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: jwt(orgB, 'owner') })).status, 404);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: jwt(orgA, 'viewer') })).status, 403);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: dev })).status, 200);
+    await assert.rejects(authenticateRequest(authorization), AuthError);
     assert.equal((await call('DELETE', `/keys/${k.json.id}`, { token: dev })).status, 404, 'already revoked');
     const after = await getPool().query(`SELECT status FROM virtual_keys WHERE public_id::text = $1`, [k.json.id]);
     assert.equal(after.rows[0].status, 'revoked');

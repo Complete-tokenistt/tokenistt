@@ -6,6 +6,7 @@ import StatCard from "@/components/StatCard";
 import TeamMemberTable from "@/components/TeamMemberTable";
 import TeamModelStacked from "@/components/TeamModelStacked";
 import AlertConfig from "@/components/AlertConfig";
+import InviteTeammate from "@/components/InviteTeammate";
 import Badge from "@/components/Badge";
 import {
   fmtUsd,
@@ -64,6 +65,7 @@ export default function TeamPage() {
 
   return (
     <div className="space-y-6">
+      <InviteTeammate />
       <div>
         <h2 className="text-lg font-semibold" style={{ color: "var(--fg)" }}>{t.teamName} team</h2>
         <p className="text-xs mono" style={{ color: "var(--fg-4)" }}>

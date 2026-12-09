@@ -17,6 +17,9 @@ export type { Screen };
 
 const MAX_FEED = 400;
 const WHEEL_STEP = 3;
+const MIN_COLUMNS = 42;
+const MIN_ROWS = 12;
+const paletteRows = (bodyHeight: number): number => Math.min(8, bodyHeight - 3);
 interface FeedItem { id: number; text: string; tone: Tone }
 
 export interface AppProps {
@@ -60,13 +63,15 @@ function Panel({ title, width, height, children, focused, g }: { title?: string;
 }
 
 function Palette({ query, sel, g, width, max }: { query: string; sel: number; g: Glyphs; width: number; max: number }): ReactNode {
-  const items = matching(query).slice(0, max);
+  const items = matching(query);
+  const from = Math.min(Math.max(0, items.length - max), Math.max(0, sel - Math.floor(max / 2)));
   return (
     <Box flexDirection="column" borderStyle={g.border === 'round' ? 'round' : 'classic'} borderColor={color.accent} paddingX={1} width={Math.min(64, width)}>
       <Text wrap="truncate-end"><Text color={color.accent}>{g.prompt} </Text>{query}<Text inverse> </Text></Text>
-      {items.length ? items.map((c, i) => (
-        <Text key={c.name} wrap="truncate-end" {...(i === sel ? { backgroundColor: color.accent, color: 'black' } : {})}>{`/${c.name}${c.arg ? ` ${c.arg}` : ''}`.padEnd(18)}<Text dimColor={i !== sel}>{c.hint}</Text></Text>
-      )) : <Text dimColor>No matching command.</Text>}
+      {items.length ? items.slice(from, from + max).map((c, i) => {
+        const selected = i + from === sel;
+        return <Text key={c.name} wrap="truncate-end" {...(selected ? { backgroundColor: color.accent, color: 'black' } : {})}>{`/${c.name}${c.arg ? ` ${c.arg}` : ''}`.padEnd(18)}<Text dimColor={!selected}>{c.hint}</Text></Text>;
+      }) : <Text dimColor>No matching command.</Text>}
     </Box>
   );
 }
@@ -93,6 +98,8 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
   const [helpOpen, setHelpOpenState] = useState(false);
   const helpOpenRef = useRef(false);
   const setHelpOpen = (v: boolean): void => { helpOpenRef.current = v; setHelpOpenState(v); };
+  const [detailKey, setDetailKey] = useState<string | undefined>();
+  const listCursor = useRef(0);
   const [job, setJob] = useState<{ label: string; stop: () => void } | null>(null);
   const jobRef = useRef<{ label: string; stop: () => void } | null>(null);
   const screenRef = useRef<Screen>(initialScreen);
@@ -105,6 +112,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
   const { exit } = useApp();
   const { stdout } = useStdout();
   const [size, setSize] = useState({ columns: stdout.columns ?? 80, rows: stdout.rows ?? 24 });
+  const tooSmall = size.columns < MIN_COLUMNS || size.rows < MIN_ROWS;
 
   useEffect(() => {
     const onResize = (): void => setSize({ columns: stdout.columns ?? 80, rows: stdout.rows ?? 24 });
@@ -152,7 +160,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
     return () => clearInterval(timer);
   }, [reload, reloadMs, refresh]);
 
-  const go = useCallback((s: Screen) => { screenRef.current = s; setScreen(s); setCursor(0); }, []);
+  const go = useCallback((s: Screen) => { screenRef.current = s; setScreen(s); setDetailKey(undefined); setCursor(0); }, []);
   const goFinops = (i: number): void => { const n = Math.max(0, Math.min(FINOPS_TABS.length - 1, i)); finopsTabRef.current = n; setFinopsTab(n); setCursor(0); };
 
   const run = useCallback((text: string) => {
@@ -202,7 +210,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
         break;
       }
     }
-  }, [push, g.prompt, go, exit, refresh, search]);
+  }, [push, g.prompt, go, exit, refresh, search, exec]);
 
   // What the renderer last drew, so a click or a scroll can be mapped onto it.
   const layoutRef = useRef<Layout>({ columns: 80, rows: 24, bodyHeight: 10, leftWidth: 0, tabs: [] });
@@ -265,28 +273,37 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
     let ch = rawCh;
     const mouse = parseMouse(rawCh);
     if (mouse.events.length || looksLikeMouseFragment(mouse.rest)) {
-      onMouse(mouse.events);
+      if (!tooSmall) onMouse(mouse.events);
       if (!mouse.rest || looksLikeMouseFragment(mouse.rest)) return;
       ch = mouse.rest;
     }
     const input = inputRef.current;
     const pos = posRef.current;
     const palette = paletteRef.current;
+    if (key.ctrl && (ch === 'c' || (ch === 'd' && !input))) { jobRef.current?.stop(); exit(); return; }
+    if (tooSmall) return;
     if (key.ctrl && ch === 'k') { setPalette(palette ? null : { query: '', sel: 0 }); return; }
     if (palette) {
-      const items = matching(palette.query).slice(0, 8);
+      const items = matching(palette.query);
+      const page = paletteRows(layoutRef.current.bodyHeight);
+      const select = (sel: number): void => setPalette({ ...palette, sel: Math.max(0, Math.min(items.length - 1, sel)) });
       if (key.escape) setPalette(null);
       else if (key.return) {
         const c = items[palette.sel];
-        setPalette(null);
-        if (c) { if (c.arg) { setInput(`/${c.name} `); setPos(c.name.length + 2); } else run(`/${c.name}`); }
-      } else if (key.upArrow) setPalette({ ...palette, sel: Math.max(0, palette.sel - 1) });
-      else if (key.downArrow) setPalette({ ...palette, sel: Math.min(items.length - 1, palette.sel + 1) });
+        if (c) {
+          setPalette(null);
+          if (c.arg) { setInput(`/${c.name} `); setPos(c.name.length + 2); } else run(`/${c.name}`);
+        }
+      } else if (key.upArrow) select(palette.sel - 1);
+      else if (key.downArrow) select(palette.sel + 1);
+      else if (key.pageUp) select(palette.sel - page);
+      else if (key.pageDown) select(palette.sel + page);
+      else if (key.home) select(0);
+      else if (key.end) select(items.length - 1);
       else if (key.backspace || key.delete) setPalette({ query: palette.query.slice(0, -1), sel: 0 });
       else if (ch && !key.ctrl && !key.meta && !key.tab) setPalette({ query: palette.query + ch, sel: 0 });
       return;
     }
-    if (key.ctrl && ch === 'c') { jobRef.current?.stop(); exit(); return; }
     if (helpOpenRef.current) {
       if (key.escape || key.return) { setHelpOpen(false); setCursor(0); }
       else if (key.upArrow) scrollBy(-1);
@@ -297,7 +314,6 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
       else if (key.end) scrollTo('end');
       return;
     }
-    if (key.ctrl && ch === 'd' && !input) { exit(); return; }
     if (key.ctrl && ch === 'l') { queue.current = []; setFeed([]); setCursor(0); return; }
     if (key.ctrl && ch === 'u') { setInput(input.slice(pos)); setPos(0); return; }
     if (key.tab) {
@@ -310,9 +326,26 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
       go(SCREENS[(i + (key.shift ? -1 : 1) + SCREENS.length) % SCREENS.length]!);
       return;
     }
-    if (key.return) { const t = input; setInput(''); setPos(0); run(t); return; }
+    if (key.return) {
+      const v = viewRef.current;
+      if (!input && v?.itemAt) {
+        const selected = Math.min(cursorRef.current, v.count - 1);
+        const id = screenRef.current === 'Agents' ? d.sessions[selected]?.key : d.memories[selected]?.id;
+        listCursor.current = selected;
+        setDetailKey(id);
+        setCursor(0);
+      } else { setInput(''); setPos(0); run(input); }
+      return;
+    }
     if (key.escape) {
       if (!input && jobRef.current) jobRef.current.stop();
+      else if (!input && detailKey !== undefined) {
+        const index = screenRef.current === 'Agents'
+          ? d.sessions.findIndex((s) => s.key === detailKey)
+          : d.memories.findIndex((m) => m.id === detailKey);
+        setDetailKey(undefined);
+        setCursor(index === -1 ? listCursor.current : index);
+      }
       setInput(''); setPos(0);
       return;
     }
@@ -343,8 +376,8 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
 
   // One column is left spare, and the frame is exactly as tall as the terminal. Neither is wasted: both are what keep
   // a terminal from wrapping or scrolling a frame, which is what leaves old frames behind.
-  const columns = Math.max(40, size.columns - 1);
-  const rows = Math.max(12, size.rows);
+  const columns = Math.max(MIN_COLUMNS - 1, size.columns - 1);
+  const rows = Math.max(MIN_ROWS, size.rows);
   const wide = columns >= 90;
   const bodyHeight = Math.max(5, rows - HEADER_ROWS - PROMPT_ROWS - FOOTER_ROWS);
   const innerH = Math.max(1, bodyHeight - 3);
@@ -353,7 +386,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
 
   const view: View | null = useMemo(() => {
     if (helpOpen) return helpView();
-    const o = { selected: cursor, glyphs: g, width: columns - 4, finopsTab };
+    const o = { selected: cursor, glyphs: g, width: columns - 4, finopsTab, detailKey };
     switch (screen) {
       case 'Agents': return agentsView(d, o);
       case 'Memory': return memoryView(d, o);
@@ -362,7 +395,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
       case 'FinOps': return finopsView(d, o);
       default: return null;
     }
-  }, [screen, d, cursor, g, columns, helpOpen, finopsTab]);
+  }, [screen, d, cursor, g, columns, helpOpen, finopsTab, detailKey]);
   viewRef.current = view;
 
   const spin = (busy || job) && motion ? g.spinner[frame] : null;
@@ -423,9 +456,23 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
 
   const hint = job
     ? `${g.spinner[frame]} running: ${job.label}   Esc to stop`
-    : helpOpen ? `Esc to close help   ${g.up}${g.down} scroll`
+    : palette ? `${g.up}${g.down} choose   Enter run   Esc close`
+      : helpOpen ? `Esc to close help   ${g.up}${g.down} scroll`
+      : detailKey !== undefined ? `Esc back   ${g.up}${g.down} scroll${scrollNote ? ` (${scrollNote})` : ''}`
       : sug.length ? sug.map((c) => `/${c.name}`).join('  ')
+        : view?.itemAt ? `Enter details   ${g.up}${g.down} select   Tab screen   Ctrl+K palette`
         : `Tab ${g.sep} screen   Ctrl+K ${g.sep} palette   ${g.up}${g.down} wheel ${g.sep} scroll${scrollNote ? ` (${scrollNote})` : ''}   Ctrl+C ${g.sep} quit`;
+
+  if (tooSmall) {
+    const width = Math.max(1, size.columns - 1);
+    return (
+      <Box flexDirection="column" width={width} height={Math.max(1, size.rows)} overflow="hidden">
+        {size.rows > 1 ? <Text bold color={color.accent}>{truncateCells('Tokenistt', width)}</Text> : null}
+        <Text>{truncateCells(`Resize to ${MIN_COLUMNS}x${MIN_ROWS}`, width)}</Text>
+        {size.rows > 2 ? <Text dimColor>{truncateCells('Ctrl+C to quit', width)}</Text> : null}
+      </Box>
+    );
+  }
 
   return (
     <Box flexDirection="column" width={columns} height={rows} overflow="hidden">
@@ -439,7 +486,7 @@ export function App({ data, motion, initialScreen = 'Home', initialFinopsTab = 0
           {SCREENS.map((s, i) => <Text key={s} bold={s === screen} color={s === screen ? color.accent : undefined} dimColor={s !== screen}>{`${i ? '  ' : ''}${s}`}</Text>)}
         </Text>
       </Box>
-      {palette ? <Box height={bodyHeight} flexShrink={0} overflow="hidden"><Palette query={palette.query} sel={palette.sel} g={g} width={columns} max={Math.max(1, Math.min(8, bodyHeight - 3))} /></Box> : body}
+      {palette ? <Box height={bodyHeight} flexShrink={0} overflow="hidden"><Palette query={palette.query} sel={palette.sel} g={g} width={columns} max={paletteRows(bodyHeight)} /></Box> : body}
       <Box borderStyle={g.border === 'round' ? 'round' : 'classic'} borderColor={palette ? color.dim : color.accent} paddingX={1} height={PROMPT_ROWS} width={columns} flexShrink={0} overflow="hidden">
         <Text color={color.accent}>{g.prompt} </Text>
         {input ? <Text wrap="truncate">{before}<Text inverse>{at}</Text>{after}</Text> : <Text wrap="truncate"><Text inverse> </Text><Text dimColor>{placeholder}</Text></Text>}

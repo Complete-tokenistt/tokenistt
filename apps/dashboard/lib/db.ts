@@ -61,9 +61,7 @@ export async function isDbAvailable(): Promise<boolean> {
   if (!process.env.DATABASE_URL) return false;
   try {
     const pool = getPool();
-    const client = await pool.connect();
-    await client.query('SELECT 1');
-    client.release();
+    await pool.query('SELECT 1');
     return true;
   } catch {
     return false;

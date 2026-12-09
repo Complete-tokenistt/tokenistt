@@ -4,6 +4,7 @@
   "private": true,
   "description": "Multi-provider credential vault (HashiCorp Vault / AWS KMS) with encryption-at-rest, rotation, and multi-tenant isolation.",
   "scripts": {
+    "test": "tsx --test tests/auth.test.ts",
     "build": "tsc -p tsconfig.json",
     "start": "tsc -p tsconfig.json && node dist/index.js"
   },

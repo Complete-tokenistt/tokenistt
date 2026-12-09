@@ -72,9 +72,10 @@ function LoginForm() {
       }
 
       // Hard redirect so middleware and server cookies apply fresh
-      let destination = "/";
+      const fallback = needsSetup ? "/onboarding" : "/";
+      let destination = fallback;
       try {
-        const requested = new URL(nextUrl, window.location.origin);
+        const requested = new URL(nextUrl === "/" ? fallback : nextUrl, window.location.origin);
         if (requested.origin === window.location.origin) destination = requested.href;
       } catch {
         // Fall back to the workspace on an invalid return URL.

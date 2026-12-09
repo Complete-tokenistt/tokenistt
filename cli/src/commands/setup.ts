@@ -140,7 +140,8 @@ export async function runSetup(ctx: Context, o: SetupOptions): Promise<void> {
 
   // 6. Doctor
   step(6, 'Check', 'A final look that everything is wired up.');
-  const report = await runDoctor({ cfg: config, client: ctx.makeClient(config), nodeVersion: process.version, env: ctx.env, cwd: process.cwd() });
+  const client = ctx.makeClient(config);
+  const report = await runDoctor({ cfg: config, client, nodeVersion: process.version, env: ctx.env, cwd: process.cwd() });
   const mark = { ok: '✔', warn: '!', fail: '✖', skip: '–' } as const;
   for (const c of report.checks) {
     say(`${mark[c.status]} ${c.title}  ${c.detail}`);
@@ -151,7 +152,8 @@ export async function runSetup(ctx: Context, o: SetupOptions): Promise<void> {
     say('');
     say(ctx.out.bold('All set. Next:'));
     say(connected.length ? '  tokenistt watch                follow your agent sessions live' : '  tokenistt agents connect claude-code   track your coding agent');
-    say('  tokenistt                      open the local terminal dashboard');
+    if (client.hasKey) say('  tokenistt test-request --list  find gateway models to test');
+    say('  tokenistt                      open the terminal app');
     say('  tokenistt --help               everything else');
   });
   if (!report.ok) process.exitCode = 1;

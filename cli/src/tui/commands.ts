@@ -20,7 +20,7 @@ export const COMMANDS: CommandSpec[] = [
 ];
 
 /** Every real CLI command. A test keeps this in step with the program, so typing one at the prompt runs it. */
-export const CLI_COMMANDS = ['setup', 'run', 'login', 'logout', 'auth', 'connect', 'disconnect', 'connection', 'doctor', 'init', 'map', 'graph', 'agents', 'sessions', 'watch', 'memory', 'context', 'mcp', 'impact', 'changes', 'search', 'embeddings', 'analyze', 'sync', 'usage', 'cost', 'models', 'providers', 'policy', 'optimize'];
+export const CLI_COMMANDS = ['setup', 'run', 'login', 'logout', 'auth', 'connect', 'disconnect', 'connection', 'doctor', 'init', 'map', 'graph', 'agents', 'sessions', 'watch', 'memory', 'context', 'mcp', 'impact', 'changes', 'search', 'embeddings', 'analyze', 'sync', 'usage', 'cost', 'models', 'providers', 'policy', 'optimize', 'test-request'];
 export const CLI_HELP: Array<[string, string]> = [
   ['init', 'set up this repository (creates .tokenistt/)'], ['map', 'build the codebase knowledge graph'], ['graph --open', 'explore the graph in your browser'],
   ['search <text>', 'find symbols and files'], ['impact <target>', 'what a change could affect'], ['changes', 'what changed and what it touches'],

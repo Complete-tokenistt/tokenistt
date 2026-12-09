@@ -13,7 +13,6 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: tokenistt-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: tokenistt
@@ -29,7 +28,6 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: tokenistt-redis
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required — run node scripts/setup.mjs or set a strong value in .env}
@@ -47,7 +45,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/migrate.Dockerfile
-    container_name: tokenistt-migrate
     environment:
       DATABASE_URL: postgres://tokenistt:${POSTGRES_PASSWORD}@postgres:5432/tokenistt
       AUTH_MODE: ${AUTH_MODE:-jwt}
@@ -62,7 +59,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/migrate.Dockerfile
-    container_name: tokenistt-seed
     command: ["node", "seed-demo.mjs"]
     environment:
       DATABASE_URL: postgres://tokenistt:${POSTGRES_PASSWORD}@postgres:5432/tokenistt
@@ -76,7 +72,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/gateway.Dockerfile
-    container_name: tokenistt-gateway
     restart: unless-stopped
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${GATEWAY_PORT:-3000}:3000"
@@ -109,6 +104,8 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # Paths inside the container that map to the persistent volume
       TX_QUEUE_FILE: /app/gateway_data/tx_queue.jsonl
@@ -129,7 +126,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/dashboard.Dockerfile
-    container_name: tokenistt-dashboard
     restart: unless-stopped
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${DASHBOARD_PORT:-3001}:3000"

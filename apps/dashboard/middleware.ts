@@ -4,9 +4,11 @@ const PUBLIC_PATHS = [
   '/api/auth/login',
   '/api/auth/register', // self-guarded: needs ADMIN_SECRET and only works while no user exists
   '/api/auth/setup-status',
+  '/api/auth/accept-invite',
   '/api/auth/logout',
   '/api/cli/connection',
   '/login',
+  '/invite',
   '/',
   '/onboarding',
   '/docs',

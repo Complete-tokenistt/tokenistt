@@ -1,13 +1,23 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { INCREMENT_BUDGET_SCRIPT } from '../services/redis.js';
+import { randomUUID } from 'node:crypto';
+import { atomicBudgetReserve, getRedisClient, waitForRedis } from '../services/redis.js';
 
 describe('Milestone 9: Concurrency & Atomicity Certification', () => {
-  it('INCREMENT_BUDGET_SCRIPT Lua script is defined and parses numbers atomically', () => {
-    assert.ok(INCREMENT_BUDGET_SCRIPT);
-    assert.ok(INCREMENT_BUDGET_SCRIPT.includes('cjson.decode'));
-    assert.ok(INCREMENT_BUDGET_SCRIPT.includes('cjson.encode'));
-    assert.ok(INCREMENT_BUDGET_SCRIPT.includes('SETEX'));
+  it('reserves and enforces the cap across concurrent Redis calls', { skip: !process.env.REDIS_URL }, async () => {
+    assert.ok(await waitForRedis());
+    const keyId = randomUUID();
+    const period = new Date().toISOString().slice(0, 7);
+    const client = getRedisClient()!;
+    const counter = "gateway:budget_reserve:v2:" + keyId + ":" + period;
+    try {
+      const decisions = await Promise.all(Array.from({ length: 20 }, () => atomicBudgetReserve(keyId, 0.25, 2, 'monthly')));
+      assert.equal(decisions.filter((decision) => decision.allowed).length, 8);
+      assert.equal(Number(await client.get(counter)), 2);
+    } finally {
+      await client.del(counter);
+      await client.quit();
+    }
   });
 
   it('100 concurrent simulated increments produce exact accumulation without lost updates', async () => {
