@@ -169,7 +169,12 @@ export class ApiClient {
       /* body is not JSON */
     }
     message = redactText(message);
-    if (res.status === 401) return new AuthError(`The gateway rejected the credentials: ${message}`, 'Run `tokenistt login` again; dashboard tokens expire.');
+    if (res.status === 401) {
+      const hint = path === '/v1/usage/me' || path === '/v1/sync'
+        ? `Use an active application key from the dashboard connected to ${this.baseUrl}.`
+        : 'Run `tokenistt login` again; dashboard tokens expire.';
+      return new AuthError(`The gateway rejected the credentials: ${message}`, hint);
+    }
     if (res.status === 403) return new ApiError(`Not allowed: ${message}`, 403, 'Your role lacks permission for this action. `tokenistt auth whoami` shows your role.');
     if (res.status === 404) return new ApiError(`Not found: ${path} (${message})`, 404, 'The gateway may be older than this CLI and missing this endpoint.');
     if (res.status === 429) return new ApiError(`Rate limited: ${message}`, 429, 'Wait a moment and try again.');

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -72,7 +72,15 @@ function LoginForm() {
       }
 
       // Hard redirect so middleware and server cookies apply fresh
-      window.location.href = needsSetup && nextUrl === "/" ? "/onboarding" : nextUrl;
+      const fallback = needsSetup ? "/onboarding" : "/";
+      let destination = fallback;
+      try {
+        const requested = new URL(nextUrl === "/" ? fallback : nextUrl, window.location.origin);
+        if (requested.origin === window.location.origin) destination = requested.href;
+      } catch {
+        // Fall back to the workspace on an invalid return URL.
+      }
+      window.location.assign(destination);
     } catch (err: any) {
       setError(err.message || "Failed to communicate with authentication service.");
       setLoading(false);

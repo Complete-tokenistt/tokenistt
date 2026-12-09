@@ -6,8 +6,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { Command } from 'commander';
 import { UsageError } from '../core/errors.js';
 import { Output } from '../core/output.js';
-import { confirm, isInteractive } from '../core/prompt.js';
+import { ask as prompt, confirm, isInteractive } from '../core/prompt.js';
 import { resolveConfig } from '../config/store.js';
+import { setupAgentPrompt } from '../services/setup-agent-prompt.js';
 import { hookCommand, isConnected, planConnect } from '../agents/connect.js';
 import { ADAPTERS, adapterFor } from '../agents/registry.js';
 import { runDoctor } from '../services/doctor.js';
@@ -20,6 +21,7 @@ import type { Context } from '../context.js';
 type GetCtx = (cmd: Command) => Context;
 
 export interface SetupOptions {
+  agentPrompt?: boolean;
   yes?: boolean;
   agents?: string;
   /** commander turns --no-gateway into gateway: false */
@@ -105,17 +107,35 @@ export async function runSetup(ctx: Context, o: SetupOptions): Promise<void> {
   }
 
   // 5. Gateway
-  step(5, 'Gateway (optional)', 'A Tokenistt gateway adds org-wide cost, budgets and policies. Everything above works without one.');
+  step(5, 'Web dashboard and gateway (optional)', 'The CLI works locally. The web dashboard and gateway run separately.');
   let config = ctx.config;
   if (o.gateway === false || o.yes || !interactive) {
-    say('Skipped (local-only). Link one later with `tokenistt login`.');
-  } else if (await confirm('Do you have a Tokenistt gateway to link?')) {
-    say('You will be asked for its URL and a credential: a dashboard token (from the dashboard), an admin secret (operator), or a virtual API key.');
-    const code = await runInTerminal(['login'], repo.root);
-    if (code !== 0) say('Login did not complete. Try again with `tokenistt login`.');
-    else config = resolveConfig(ctx.env);
+    say('Using local features. Run interactive setup to connect a dashboard later.');
   } else {
-    say('Skipped (local-only). Link one later with `tokenistt login`.');
+    say('  1. Keep working locally');
+    say('  2. Connect to an existing Tokenistt installation');
+    say('  3. See how to install the dashboard and gateway');
+    const choice = await prompt('Choose 1, 2, or 3', '1');
+    if (choice === '2') {
+      const gateway = await prompt('Gateway URL (ask your administrator if you do not know it)', config.apiUrl);
+      const dashboard = await prompt('Dashboard URL (Enter to infer it from the gateway)');
+      const args = ['--api-url', gateway, 'login'];
+      if (dashboard) args.push('--dashboard-url', dashboard);
+      if (await runInTerminal(args, repo.root) === 0) {
+        config = resolveConfig(ctx.env);
+        say('To see sessions on the web dashboard, run tokenistt sync --enable from this repository.');
+      } else {
+        say('Login did not complete. You can keep using local features or run setup again.');
+      }
+    } else if (choice === '3') {
+      say('Install with Docker using the official quick start:');
+      say('  https://github.com/Complete-tokenistt/tokenistt#quick-start');
+      say('A default local install uses dashboard http://localhost:3001 and gateway http://localhost:3000.');
+      say('Once it is running, choose option 2 in setup.');
+      say('Want an AI coding agent to do the setup? Copy the output of tokenistt setup --agent-prompt.');
+    } else if (choice !== '1') {
+      say('No connection selected. Run tokenistt setup again to link a dashboard.');
+    }
   }
 
   // 6. Doctor
@@ -143,12 +163,18 @@ export function registerSetup(program: Command, getCtx: GetCtx): void {
   program
     .command('setup')
     .description('Guided first-time setup: project, agents, code map, optional gateway, then a check')
+    .option('--agent-prompt', 'print a copyable prompt for an AI agent to install and connect the web stack')
     .option('--yes', 'accept the defaults without asking (agents found on this machine are connected)')
     .option('--agents <list>', 'comma-separated agents to connect, e.g. claude-code,codex')
     .option('--map', 'also build the code map')
     .option('--no-gateway', 'skip the gateway question')
     .addHelpText('after', '\nExamples:\n  tokenistt setup\n  tokenistt setup --yes --agents claude-code --no-gateway')
     .action(async (o: SetupOptions, cmd: Command) => {
+      if (o.agentPrompt) {
+        const out = new Output({ json: cmd.optsWithGlobals().json });
+        out.result({ prompt: setupAgentPrompt }, () => out.line(setupAgentPrompt));
+        return;
+      }
       await runSetup(getCtx(cmd), o);
     });
 }
