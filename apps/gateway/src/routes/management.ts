@@ -650,14 +650,16 @@ managementRouter.get('/requests', ...endpoint('spend:read', async (req, org) => 
   const cursor = req.query.before ? String(req.query.before) : null;
   const { rows } = await pool().query(
     `SELECT id::text, public_id::text AS public_id, request_id, provider, model, actor, cost_center, project_tag,
-            cost_usd::text, prompt_tokens, completion_tokens, status, error_code, duration_ms, created_at
+            cost_usd::text, metadata->>'cost_status' AS cost_status, prompt_tokens, completion_tokens, status, error_code, duration_ms, created_at
        FROM transactions
       WHERE organization_id = $1 AND ($2::bigint IS NULL OR id < $2::bigint)
         AND ($4::text IS NULL OR status = $4)
         AND ($5::text IS NULL OR actor = $5)
         AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
+        AND ($7::text IS NULL OR request_id = $7)
       ORDER BY transactions.id DESC LIMIT $3`, [org, cursor, limit, req.query.status ? String(req.query.status) : null,
-        req.query.actor ? String(req.query.actor) : null, req.query.since ? String(req.query.since) : null]);
+        req.query.actor ? String(req.query.actor) : null, req.query.since ? String(req.query.since) : null,
+        req.query.request_id ? String(req.query.request_id) : null]);
   return { data: rows, next_before: rows.length === limit ? rows[rows.length - 1].id : null };
 }));
 

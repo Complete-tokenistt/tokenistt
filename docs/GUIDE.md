@@ -91,7 +91,8 @@ Administrators can invite developers, finance users and viewers. Owners can also
 
 1. **Add a provider key.** Either put it in `.env` (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`,
    `GEMINI_API_KEY`, `TOGETHER_API_KEY`) and restart with `docker compose up -d`, or store it per organization under
-   **Providers & Keys** (encrypted, write-only — see [section 8](#8-provider-keys-byok)). Ollama needs only `OLLAMA_BASE_URL`.
+   **Providers & Keys** (encrypted, write-only — see [section 8](#8-provider-keys-byok)). Ollama needs its OpenAI-compatible URL in `OLLAMA_BASE_URL`.
+
 2. **Point your client at the gateway.** Change two settings — base URL and API key:
 
    ```python
@@ -101,12 +102,25 @@ Administrators can invite developers, finance users and viewers. Owners can also
    ```
 
    Tools that read environment variables: `OPENAI_BASE_URL=http://localhost:3000/v1 OPENAI_API_KEY=$TOKENISTT_KEY`.
-3. **Check the model name.** `GET /v1/models` lists what the gateway can reach and whether each model has a price. Use
-   `x-provider: <name>` to force a provider.
+3. **Check the model name.** `GET /v1/models` lists catalog model IDs. Use `tokenistt test-request --list` to check connections for your key.
 
 Streaming (`"stream": true`) works on every provider. Prefer the Tokenistt SDKs if you want budget warnings, retries and
 `client.usage()` in your code — see [SDKs in the README](../README.md#-sdks). Editor setup (Continue, Cline, Cursor) is in
 [CONNECT.md](CONNECT.md).
+
+### Verify a model from the CLI and dashboard
+
+1. If Ollama runs on the Docker Desktop host, set `OLLAMA_BASE_URL=http://host.docker.internal:11434/v1` in `.env` and run `docker compose up -d gateway`. For an Ollama service on the Compose network, use its service hostname. Install the model on the Ollama server. [Tokenistt Nano v1.1 installation](https://huggingface.co/adityatiwari12/tokenistt-nano-v1.1)
+2. Open **Onboarding** in the dashboard and create a virtual API key or use one you already have. In **Verify a model**, select **Find models** to see installed Ollama models and catalog suggestions for your key. You can also enter a model ID directly.
+3. Send the dashboard test and select **View this request** to open its receipt. Use the same virtual key to test from the CLI.
+
+   ```sh
+   tokenistt login
+   tokenistt test-request --list
+   tokenistt test-request --model ollama:tokenistt-nano-v1.1:latest --dashboard-url http://localhost:3001
+   ```
+
+   The receipt includes the model that responded, tokens, price when available, latency, and a request ID. The history link is scoped to the signed-in organization. The mock provider exercises the same flow using `mock:echo` and simulated spend.
 
 ## 4. See what you spend
 

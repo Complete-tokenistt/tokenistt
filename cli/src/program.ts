@@ -19,6 +19,7 @@ import { registerRun } from './commands/run.js';
 import { registerSessions } from './commands/sessions.js';
 import { registerSetup } from './commands/setup.js';
 import { registerSync } from './commands/sync.js';
+import { registerTestRequest } from './commands/test-request.js';
 import { registerWatch } from './commands/watch.js';
 
 const require = createRequire(import.meta.url);
@@ -54,7 +55,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
         'Groups:',
         '  Understand code   map, graph, search, analyze, impact, changes, context, memory',
         '  Watch agents      run, agents, sessions, watch, mcp',
-        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync',
+        '  Gateway and cost  login, logout, auth, connect, test-request, usage, cost, models, providers, policy, optimize, sync',
         '',
         'Everything except the gateway group works offline.',
       ].join('\n'),
@@ -71,6 +72,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerSetup(program, getCtx);
   registerAuth(program, getCtx);
   registerConnect(program, getCtx);
+  registerTestRequest(program, getCtx);
   registerInit(program, getCtx);
   registerMap(program, getCtx);
   registerGraph(program, getCtx);
