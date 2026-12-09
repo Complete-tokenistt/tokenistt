@@ -11,15 +11,17 @@
 <body>
   <header class="bar">
     <h1><span class="mark" aria-hidden="true"></span><span id="repo">Codebase graph</span></h1>
+    <button id="toggle-filters" class="toggle-filters" type="button" aria-expanded="false" aria-controls="view-options">Filters</button>
     <div class="search">
-      <input id="search" type="search" placeholder="Find a file, symbol, route or table   ( / )" autocomplete="off" spellcheck="false" aria-label="Find a file, symbol, route or table" aria-controls="results">
-      <ul id="results" class="results" role="listbox" hidden></ul>
+      <input id="search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="results" placeholder="Find a file, symbol, route or table" autocomplete="off" spellcheck="false" aria-label="Find a file, symbol, route or table" aria-keyshortcuts="/">
+      <ul id="results" class="results" role="listbox" aria-label="Search results" hidden></ul>
+      <p id="search-status" class="results search-status" role="status"></p>
     </div>
     <p class="stats"><span id="stats"></span> <span id="stats-live" class="live"></span></p>
   </header>
 
   <main class="stage">
-    <nav class="rail" aria-label="View options">
+    <nav id="view-options" class="rail" aria-label="View options">
       <h2>Layout</h2>
       <div class="seg" id="layouts" role="group" aria-label="Layout">
         <button type="button" data-layout="force" aria-pressed="true" title="Things that depend on each other sit close together">Clusters</button>
