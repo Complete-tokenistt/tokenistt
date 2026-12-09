@@ -6,7 +6,9 @@ import { render } from 'ink-testing-library';
 import { App, changes } from '../src/tui/App.js';
 import { CLI_COMMANDS, parse } from '../src/tui/commands.js';
 import { buildProgram } from '../src/program.js';
-import { unicodeSupported } from '../src/tui/theme.js';
+import { UNICODE, unicodeSupported } from '../src/tui/theme.js';
+import { cellWidth } from '../src/tui/format.js';
+import { finopsView } from '../src/tui/screens.js';
 import { fetchFinops, gatherLocal, plainStatus, probeGateway, type DashboardData } from '../src/tui/data.js';
 import { handleHook } from '../src/agents/hook-main.js';
 import { indexProject } from '../src/graph/indexer.js';
@@ -80,15 +82,20 @@ describe('terminal application', () => {
     assert.doesNotMatch(lastFrame() ?? '', /No matching command|\/refresh/);
     unmount();
   });
-  it('selects sessions and memories with up and down, staying in range', async () => {
+  it('opens session details and returns to the selected row', async () => {
     const { lastFrame, stdin, unmount } = render(<App data={data()} motion={false} initialScreen="Agents" />);
-    assert.match(lastFrame() ?? '', /Session abcdefgh1234/);
-    stdin.write(KEY.down); await tick();
-    assert.match(lastFrame() ?? '', /Session zzzz9999/);
-    stdin.write(KEY.down); await tick();
-    assert.match(lastFrame() ?? '', /Session zzzz9999/);
+    assert.match(lastFrame() ?? '', /Enter details/);
+    stdin.write(KEY.down); stdin.write(KEY.down); stdin.write(KEY.enter);
+    await until(lastFrame, /Session zzzz9999/);
+    stdin.write(KEY.esc);
+    await until(lastFrame, /Enter details/);
+    stdin.write(KEY.enter);
+    await until(lastFrame, /Session zzzz9999/);
+    stdin.write(KEY.esc);
+    await until(lastFrame, /Enter details/);
     stdin.write(KEY.up); stdin.write(KEY.up); stdin.write(KEY.up); await tick();
-    assert.match(lastFrame() ?? '', /Session abcdefgh1234/);
+    stdin.write(KEY.enter);
+    await until(lastFrame, /Session abcdefgh1234/);
     unmount();
   });
   it('explains empty states, rather than showing zeros as if measured', () => {
@@ -114,6 +121,28 @@ describe('terminal application', () => {
     const f = lastFrame() ?? '';
     for (const t of ['$12.35', '120 requests', 'Platform', 'hard_cap', 'no catalog price']) assert.ok(f.includes(t), t);
     unmount();
+  });
+  it('keeps FinOps cost and totals visible at narrow widths and preserves the breakdown when it fits', () => {
+    const d = data({
+      gateway: { state: 'connected', url: 'http://gw' },
+      finops: { ...finops, byModel: finops.byModel.map((r, i) => i === 0 ? { ...r, key: '長いモデル'.repeat(12) } : r) },
+      usage: { ...data().usage, model: [usage('local-model', 1200, 0.42), usage('unpriced-model', 800, null)] },
+    });
+    const lines = (width: number, finopsTab: number): string[] => finopsView(d, { glyphs: UNICODE, selected: 0, width, finopsTab }).lines.map((line) => line.segs.map((seg) => seg.t).join(''));
+    for (const width of [36, 55, 75, 115]) {
+      const models = lines(width, 1);
+      const money = models.filter((l) => /\$(?:11\.00|12\.35|0\.4200)|^model\s+requests/.test(l));
+      assert.equal(money.length, 6);
+      assert.ok(money.every((l) => cellWidth(l) <= width));
+      assert.ok(models.some((l) => /total\s+120.*\$12\.35$/.test(l)));
+      assert.ok(models.some((l) => /total\s+6.*\$0\.4200 \+ \?$/.test(l)));
+      assert.ok(models.some((l) => l.includes('3 requests had tokens without')));
+      assert.ok(lines(width, 2).some((l) => /2026-11-05.*\$3\.00$/.test(l)));
+      assert.ok(lines(width, 3).some((l) => /2026-11-02.*\$4\.00$/.test(l)));
+      assert.ok(lines(width, 4).some((l) => /^claude(?:-code|~)\s+1,234\s+unknown/.test(l)));
+    }
+    assert.ok(lines(75, 1).some((l) => /model\s+requests\s+tokens\s+cost/.test(l)));
+    assert.ok(lines(115, 1).some((l) => /input\s+output\s+cached\s+unpriced\s+cost/.test(l)));
   });
   it('says why spend is missing instead of showing zero', () => {
     const d = data({ gateway: { state: 'connected', url: 'http://gw' }, finops: { state: 'no credentials', detail: 'Run tokenistt login', days: 30, total: null, byModel: [], byDay: [], byWeek: [], sessions: [], budgets: [] } });

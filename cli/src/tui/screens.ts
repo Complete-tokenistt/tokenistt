@@ -1,7 +1,7 @@
 /** Screens as lines of text. Pure functions of real data, so they can be tested without a terminal and never overflow. */
 import { describeCost, sumCosts } from '../agents/sessions.js';
 import type { DashboardData, FinopsData, FinopsRow, UsageGroup } from './data.js';
-import { formatDuration } from './format.js';
+import { cellWidth, formatDuration, truncateCells, wrapCells } from './format.js';
 import { CLI_HELP } from './commands.js';
 import type { Glyphs, Tone } from './theme.js';
 
@@ -18,7 +18,7 @@ export interface View {
   /** Sub-tabs drawn on the first line, if any, so a click on them can be mapped. */
   tabs?: { names: readonly string[]; active: number };
 }
-export interface Opts { selected: number; glyphs: Glyphs; width: number; finopsTab?: number }
+export interface Opts { selected: number; glyphs: Glyphs; width: number; finopsTab?: number; detailKey?: string }
 
 export const L = (t: string, tone?: Tone, bold?: boolean): Line => ({ segs: [{ t, ...(tone ? { tone } : {}), ...(bold ? { bold } : {}) }] });
 export const blank = (): Line => L('');
@@ -50,7 +50,20 @@ export function homeSummary(d: DashboardData, g: Glyphs): Line[] {
   ];
 }
 
-export function agentsView(d: DashboardData, { selected, glyphs: g }: Opts): View {
+export function agentsView(d: DashboardData, { selected, glyphs: g, width, detailKey }: Opts): View {
+  if (detailKey !== undefined) {
+    const s = d.sessions.find((session) => session.key === detailKey);
+    if (!s) return { lines: [L('This session is no longer available.', 'warn')], count: 0 };
+    return { lines: [
+      head(`Session ${s.id}`), blank(),
+      ...wrapCells(`Branch: ${s.branch ?? 'unknown'}`, width).map((t) => L(t)),
+      ...wrapCells(`Models: ${s.models.join(', ') || 'unknown'}`, width).map((t) => L(t)),
+      ...wrapCells(`Cost: ${describeCost(s.cost)}`, width).map((t) => L(t, s.cost.costUsd === null ? 'warn' : undefined)),
+      ...wrapCells(`Changed: ${[...s.files.created, ...s.files.modified, ...s.files.deleted].slice(0, 6).join(', ') || 'nothing'}`, width).map((t) => L(t)),
+      L(`Errors: ${s.counts.errors}`, s.counts.errors ? 'warn' : undefined),
+      ...wrapCells(`Tests: ${s.counts.testsPassed} passed, ${s.counts.testsFailed} failed${s.counts.testsUnknown ? `, ${s.counts.testsUnknown} unknown` : ''}`, width).map((t) => L(t, s.counts.testsFailed ? 'err' : undefined)),
+    ], count: 0 };
+  }
   const lines: Line[] = [head('Agents')];
   for (const a of d.agents) {
     lines.push({ segs: [{ t: `${a.state === 'not connected' ? g.ring : g.bullet} `, tone: agentTone(a.state) }, { t: a.name.padEnd(14) }, { t: a.state.padEnd(14), tone: agentTone(a.state) }, { t: `${a.installed ? 'installed' : 'not found'}, ${a.verification === 'live' ? 'checked against the real agent' : 'from docs only'}`, tone: 'dim' }] });
@@ -66,17 +79,18 @@ export function agentsView(d: DashboardData, { selected, glyphs: g }: Opts): Vie
     if (i === at) focus = lines.length;
     lines.push({ selected: i === at, segs: [{ t: `${i === at ? g.prompt : ' '} ${x.id.slice(0, 8)}  ${x.agent.padEnd(12)} `, tone: i === at ? 'accent' : 'dim' }, { t: x.state.padEnd(9), tone: agentTone(x.state) }, { t: ` ${formatDuration(x.durationMs).padStart(8)}  tokens ${tokens(x.tokens?.total ?? null)}` }] });
   });
-  const s = d.sessions[at];
-  if (s) {
-    lines.push(blank(), head(`Session ${s.id}`), kv('Branch', s.branch ?? 'unknown'), kv('Model', s.models.join(', ') || 'unknown'), kv('Cost', describeCost(s.cost), s.cost.costUsd === null ? 'warn' : undefined),
-      kv('Changed', [...s.files.created, ...s.files.modified, ...s.files.deleted].slice(0, 6).join(', ') || 'nothing'),
-      kv('Errors', String(s.counts.errors), s.counts.errors ? 'warn' : undefined),
-      kv('Tests', `${s.counts.testsPassed} passed, ${s.counts.testsFailed} failed${s.counts.testsUnknown ? `, ${s.counts.testsUnknown} unknown` : ''}`, s.counts.testsFailed ? 'err' : undefined));
-  }
   return { lines, focus, count: d.sessions.length, itemAt };
 }
 
-export function memoryView(d: DashboardData, { selected, glyphs: g }: Opts): View {
+export function memoryView(d: DashboardData, { selected, glyphs: g, width, detailKey }: Opts): View {
+  if (detailKey !== undefined) {
+    const m = d.memories.find((entry) => entry.id === detailKey);
+    if (!m) return { lines: [L('This memory entry is no longer available.', 'warn')], count: 0 };
+    return { lines: [
+      head('Memory entry'), L(`Status: ${m.status}`, m.status === 'stale' ? 'warn' : 'dim'), blank(),
+      ...m.content.split(/\r?\n/).flatMap((line) => wrapCells(line, width).map((t) => L(t))),
+    ], count: 0 };
+  }
   const lines: Line[] = [head('Memory'), kv('Entries', `${d.memory.active} active, ${d.memory.stale} stale`), kv('Updated', d.memory.lastUpdated ?? 'never'), blank()];
   if (!d.memories.length) { lines.push(L('Nothing remembered yet. Run tokenistt memory update.', 'dim')); return { lines, count: 0 }; }
   const at = Math.min(selected, d.memories.length - 1);
@@ -87,8 +101,6 @@ export function memoryView(d: DashboardData, { selected, glyphs: g }: Opts): Vie
     if (i === at) focus = lines.length;
     lines.push({ selected: i === at, segs: [{ t: `${i === at ? g.prompt : ' '} ${m.status === 'stale' ? '?' : ' '} `, tone: m.status === 'stale' ? 'warn' : 'accent' }, { t: m.content.replace(/\s+/g, ' ') }] });
   });
-  const m = d.memories[at];
-  if (m) lines.push(blank(), head('Selected'), L(m.content.replace(/\s+/g, ' ')), L(`status: ${m.status}${m.status === 'stale' ? '  (may be out of date; see sources with tokenistt memory show)' : ''}`, 'dim'));
   return { lines, focus, count: d.memories.length, itemAt };
 }
 
@@ -122,10 +134,16 @@ export const FINOPS_TABS = ['Overview', 'Models', 'Daily', 'Weekly', 'Sessions']
 const n0 = (n: number): string => Math.round(n).toLocaleString('en-US');
 
 interface Col { head: string; width: number; right?: boolean }
+const metric = (head: string, width = 12): Col => ({ head, width, right: true });
+const metricsWidth = (cols: Col[]): number => cols.reduce((w, col) => w + col.width + 2, 0);
+const tableColumns = (label: string, width: number, metrics: Col[]): Col[] =>
+  [{ head: label, width: width - metricsWidth(metrics) }, ...metrics];
+
 function tableLines(cols: Col[], rows: Array<{ cells: string[]; tone?: Tone }>, foot?: string[]): Line[] {
   const cell = (c: Col, t: string, last: boolean): string => {
-    const cut = t.length > c.width && !last ? `${t.slice(0, c.width - 1)}~` : t;
-    return last ? cut : c.right ? cut.padStart(c.width) : cut.padEnd(c.width);
+    const cut = truncateCells(t, c.width);
+    const pad = ' '.repeat(c.width - cellWidth(cut));
+    return c.right ? pad + cut : last ? cut : cut + pad;
   };
   const row = (cells: string[], tone?: Tone, bold?: boolean): Line => ({ segs: [{ t: cols.map((c, i) => cell(c, cells[i] ?? '', i === cols.length - 1)).join('  '), ...(tone ? { tone } : {}), ...(bold ? { bold } : {}) }] });
   const out: Line[] = [row(cols.map((c) => c.head), 'dim')];
@@ -134,36 +152,58 @@ function tableLines(cols: Col[], rows: Array<{ cells: string[]; tone?: Tone }>, 
   return out;
 }
 
-function ledgerTable(title: string, keyHead: string, rows: FinopsRow[], none: string, limit = 40): Line[] {
+function ledgerTable(title: string, keyHead: string, rows: FinopsRow[], width: number, limit = 40): Line[] {
   const out: Line[] = [head(title)];
-  if (!rows.length) return [...out, L(none, 'dim')];
+  if (!rows.length) return [...out, L('No requests in this period.', 'dim')];
   const shown = rows.slice(0, limit);
   const unpriced = rows.some((r) => r.zeroCost > 0);
-  const cols: Col[] = [
-    { head: keyHead, width: 24 }, { head: 'requests', width: 8, right: true }, { head: 'input', width: 12, right: true }, { head: 'output', width: 11, right: true },
-    { head: 'cached', width: 12, right: true }, { head: 'cost', width: unpriced ? 10 : 12, right: true },
-    ...(unpriced ? [{ head: 'unpriced', width: 8, right: true }] : []),
+  const requests = metric('requests', 8);
+  const cost = metric('cost', 13);
+  const wide = [requests, metric('input'), metric('output'), metric('cached'), ...(unpriced ? [metric('unpriced', 8)] : []), cost];
+  const breakdown = width >= 18 + metricsWidth(wide);
+  const showTokens = width >= 12 + metricsWidth([requests, metric('tokens'), cost]);
+  const cols = tableColumns(keyHead, width, breakdown ? wide : [requests, ...(showTokens ? [metric('tokens')] : []), cost]);
+  const cells = (r: FinopsRow, key: string): string[] => [
+    key, n0(r.requests),
+    ...(breakdown ? [n0(r.input), n0(r.output), n0(r.cached), ...(unpriced ? [r.zeroCost ? n0(r.zeroCost) : ''] : [])] : showTokens ? [n0(r.tokens)] : []),
+    usd(r.costUsd),
   ];
-  const cells = (r: FinopsRow, key: string): string[] => [key, n0(r.requests), n0(r.input), n0(r.output), n0(r.cached), usd(r.costUsd), ...(unpriced ? [r.zeroCost ? n0(r.zeroCost) : ''] : [])];
   const sum = (f: (r: FinopsRow) => number): number => rows.reduce((t, r) => t + f(r), 0);
-  const foot = cells({ key: '', requests: sum((r) => r.requests), input: sum((r) => r.input), output: sum((r) => r.output), cached: sum((r) => r.cached), tokens: 0, costUsd: sum((r) => r.costUsd), errors: 0, zeroCost: sum((r) => r.zeroCost), p95Ms: null }, 'total');
+  const zeroCost = sum((r) => r.zeroCost);
+  const foot = cells({ key: '', requests: sum((r) => r.requests), input: sum((r) => r.input), output: sum((r) => r.output), cached: sum((r) => r.cached), tokens: sum((r) => r.tokens), costUsd: sum((r) => r.costUsd), errors: 0, zeroCost, p95Ms: null }, 'total');
   out.push(...tableLines(cols, shown.map((r) => ({ cells: cells(r, r.key), ...(r.zeroCost ? { tone: 'warn' as Tone } : {}) })), foot));
   if (rows.length > limit) out.push(L(`Showing ${limit} of ${rows.length}.`, 'dim'));
-  if (unpriced) out.push(L('Requests with tokens but no catalog price count as $0.00 here. They are not free: add the price to your gateway catalog.', 'warn'));
+  if (unpriced) out.push(...wrapCells(`${n0(zeroCost)} requests had tokens without a catalog price and contributed $0.00 to these totals.`, width).map((t) => L(t, 'warn')));
   return out;
 }
 
-function agentTable(title: string, keyHead: string, rows: UsageGroup[], none: string, limit = 40): Line[] {
+function agentTable(title: string, keyHead: string, rows: UsageGroup[], width: number, limit = 40): Line[] {
   const out: Line[] = [head(title)];
-  if (!rows.length) return [...out, L(none, 'dim')];
-  const cols: Col[] = [
-    { head: keyHead, width: 24 }, { head: 'requests', width: 8, right: true }, { head: 'input', width: 12, right: true }, { head: 'output', width: 11, right: true },
-    { head: 'cache read', width: 12, right: true }, { head: 'cache write', width: 11, right: true }, { head: 'estimated cost', width: 20 },
+  if (!rows.length) return [...out, L('No agent usage recorded here yet.', 'dim')];
+  const requests = metric('requests', 8);
+  const cost = metric('est. cost', 17);
+  const wide = [requests, metric('input'), metric('output'), metric('cache read'), metric('cache write'), cost];
+  const breakdown = width >= 18 + metricsWidth(wide);
+  const showTokens = width >= 12 + metricsWidth([requests, metric('tokens'), cost]);
+  const cols = tableColumns(keyHead, width, breakdown ? wide : [requests, ...(showTokens ? [metric('tokens')] : []), cost]);
+  const estimated = (c: UsageGroup['cost']): string => {
+    if (c.costUsd !== null) return `~${usd(c.costUsd)}`;
+    const known = c.knownUsd ?? 0;
+    return known > 0 ? `~${usd(known)} + ?` : 'unknown';
+  };
+  const cells = (r: Pick<UsageGroup, 'requests' | 'input' | 'output' | 'cacheRead' | 'cacheCreation' | 'total' | 'cost'>, key: string): string[] => [
+    key, n0(r.requests),
+    ...(breakdown ? [n0(r.input), n0(r.output), n0(r.cacheRead), n0(r.cacheCreation)] : showTokens ? [n0(r.total)] : []),
+    estimated(r.cost),
   ];
-  const cells = (r: UsageGroup, key: string): string[] => [key, n0(r.requests), n0(r.input), n0(r.output), n0(r.cacheRead), n0(r.cacheCreation), describeCost(r.cost)];
-  const total = rows.reduce((t, r) => ({ ...t, requests: t.requests + r.requests, input: t.input + r.input, output: t.output + r.output, cacheRead: t.cacheRead + r.cacheRead, cacheCreation: t.cacheCreation + r.cacheCreation }), { requests: 0, input: 0, output: 0, cacheRead: 0, cacheCreation: 0 });
-  const foot = ['total', n0(total.requests), n0(total.input), n0(total.output), n0(total.cacheRead), n0(total.cacheCreation), describeCost(sumCosts(rows.map((r) => r.cost)))];
+  const total = rows.reduce((t, r) => ({
+    requests: t.requests + r.requests, input: t.input + r.input, output: t.output + r.output,
+    cacheRead: t.cacheRead + r.cacheRead, cacheCreation: t.cacheCreation + r.cacheCreation, total: t.total + r.total,
+  }), { requests: 0, input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 });
+  const costTotal = sumCosts(rows.map((r) => r.cost));
+  const foot = cells({ ...total, cost: costTotal }, 'total');
   out.push(...tableLines(cols, rows.slice(0, limit).map((r) => ({ cells: cells(r, r.label), ...(r.cost.costUsd === null ? { tone: 'warn' as Tone } : {}) })), foot));
+  if (costTotal.costUsd === null && (costTotal.knownUsd ?? 0) > 0) out.push(L('+ ? marks an incomplete estimate.', 'warn'));
   if (rows.length > limit) out.push(L(`Showing ${limit} of ${rows.length}.`, 'dim'));
   return out;
 }
@@ -171,7 +211,7 @@ function agentTable(title: string, keyHead: string, rows: UsageGroup[], none: st
 const LEDGER = 'From your gateway (the ledger)';
 const AGENTS = 'Coding agents on this machine (estimates: tokens x catalog prices, not your bill)';
 
-export function finopsView(d: DashboardData, { glyphs: g, finopsTab = 0 }: Opts): View {
+export function finopsView(d: DashboardData, { glyphs: g, width, finopsTab = 0 }: Opts): View {
   const tab = Math.max(0, Math.min(FINOPS_TABS.length - 1, finopsTab));
   const f: FinopsData | undefined = d.finops;
   const lines: Line[] = [{ segs: FINOPS_TABS.flatMap((t, i) => [{ t: i ? '  ' : '' }, { t, tone: (i === tab ? 'accent' : 'dim') as Tone, bold: i === tab }]) }, L('[ and ] switch tabs, or click one', 'dim'), blank()];
@@ -183,7 +223,7 @@ export function finopsView(d: DashboardData, { glyphs: g, finopsTab = 0 }: Opts)
   };
   const note = ledgerNote();
   const ledger = (title: string, keyHead: string, pick: (x: FinopsData) => FinopsRow[], newestFirst: boolean, limit?: number): Line[] =>
-    note ? [head(title), ...note] : ledgerTable(title, keyHead, newestFirst ? pick(f as FinopsData).slice().reverse() : pick(f as FinopsData), 'No requests in this period.', limit);
+    note ? [head(title), ...note] : ledgerTable(title, keyHead, newestFirst ? pick(f as FinopsData).slice().reverse() : pick(f as FinopsData), width, limit);
 
   if (tab === 0) {
     lines.push(head('Gateway spend'));
@@ -205,21 +245,27 @@ export function finopsView(d: DashboardData, { glyphs: g, finopsTab = 0 }: Opts)
     lines.push(L('Estimates are tokens times catalog prices, not your bill. On a subscription they are not spend at all.', 'dim'));
   } else if (tab === 1) {
     lines.push(...ledger(`${LEDGER}, last ${f?.days ?? 30} days, by model`, 'model', (x) => x.byModel, false), blank(),
-      ...agentTable(`${AGENTS}, by model`, 'model', d.usage.model, 'No agent usage recorded here yet.'));
+      ...agentTable(`${AGENTS}, by model`, 'model', d.usage.model, width));
   } else if (tab === 2) {
     lines.push(...ledger(`${LEDGER}, by day (UTC), newest first`, 'day', (x) => x.byDay, true, 45), blank(),
-      ...agentTable(`${AGENTS}, by day (UTC)`, 'day', d.usage.day, 'No agent usage recorded here yet.', 45));
+      ...agentTable(`${AGENTS}, by day (UTC)`, 'day', d.usage.day, width, 45));
   } else if (tab === 3) {
     lines.push(...ledger(`${LEDGER}, by week (Monday start, UTC), newest first`, 'week of', (x) => x.byWeek, true, 20), blank(),
-      ...agentTable(`${AGENTS}, by week (Monday start, UTC)`, 'week of', d.usage.week, 'No agent usage recorded here yet.', 20));
+      ...agentTable(`${AGENTS}, by week (Monday start, UTC)`, 'week of', d.usage.week, width, 20));
   } else {
-    lines.push(...agentTable(`${AGENTS}, by session, largest first`, 'session', d.usage.session, 'No agent usage recorded here yet.', 40), blank());
+    lines.push(...agentTable(`${AGENTS}, by session, largest first`, 'session', d.usage.session, width), blank());
     lines.push(head('Agent sessions synced to your gateway (all machines, estimates)'));
     if (note) lines.push(...note);
     else if (f && f.sessions.length === 0) lines.push(L('None synced. Turn it on with tokenistt sync --enable.', 'dim'));
     else if (f) {
-      lines.push(...tableLines([{ head: 'agent', width: 14 }, { head: 'started', width: 17 }, { head: 'tokens', width: 12, right: true }, { head: 'cost', width: 12, right: true }, { head: 'repository / models', width: 30 }],
-        f.sessions.slice(0, 40).map((x) => ({ cells: [x.agent, x.startedAt.slice(0, 16).replace('T', ' '), x.tokens === null ? 'unknown' : n0(x.tokens), x.costUsd === null ? 'unknown' : usd(x.costUsd), `${x.repository ?? ''} ${x.models.join(', ')}`.trim()] }))));
+      const metrics = [metric('tokens'), metric('cost', 13), { head: 'started', width: 16 }];
+      const showRepo = width >= 12 + metricsWidth([...metrics, { head: 'repository / models', width: 27 }]);
+      const showStarted = width >= 12 + metricsWidth(metrics);
+      const cols = tableColumns('agent', width, showRepo ? [...metrics, { head: 'repository / models', width: 27 }] : showStarted ? metrics : metrics.slice(0, 2));
+      lines.push(...tableLines(cols, f.sessions.slice(0, 40).map((x) => ({ cells: [
+        x.agent, x.tokens === null ? 'unknown' : n0(x.tokens), x.costUsd === null ? 'unknown' : usd(x.costUsd),
+        x.startedAt.slice(0, 16).replace('T', ' '), `${x.repository ?? ''} ${x.models.join(', ')}`.trim(),
+      ] }))));
     }
   }
   return { lines, count: lines.length, tabs: { names: FINOPS_TABS, active: tab } };
@@ -227,8 +273,8 @@ export function finopsView(d: DashboardData, { glyphs: g, finopsTab = 0 }: Opts)
 
 export function helpView(): View {
   const keys: Array<[string, string]> = [
-    ['Enter', 'run what you typed'], ['Tab / Shift+Tab', 'next / previous screen (completes a /command)'], ['Ctrl+K', 'command palette'],
-    ['Up / Down / PgUp / PgDn', 'select or scroll (the mouse wheel too)'], ['Home / End', 'oldest / newest'], ['[ and ]', 'FinOps tabs'], ['Esc', 'clear the prompt, or stop a running command'], ['Ctrl+L', 'clear the activity feed'], ['Ctrl+C', 'quit'],
+    ['Enter', 'run what you typed, or open a selected session or memory'], ['Tab / Shift+Tab', 'next / previous screen (completes a /command)'], ['Ctrl+K', 'command palette'],
+    ['Up / Down / PgUp / PgDn', 'select or scroll (the mouse wheel too)'], ['Home / End', 'oldest / newest'], ['[ and ]', 'FinOps tabs'], ['Esc', 'clear the prompt, stop a command, or close details'], ['Ctrl+L', 'clear the activity feed'], ['Ctrl+C', 'quit'],
   ];
   return {
     count: 0,
