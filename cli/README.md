@@ -436,6 +436,7 @@ endpoint). Dashboard tokens expire; `tokenistt auth status` shows when, and `doc
 | Command | What it does |
 |---|---|
 | `tokenistt setup` | Guided first-time setup: repository, project, agent hooks, optional code map, optional gateway, then a check. Safe to re-run. `--yes`, `--agents <list>`, `--map`, `--no-gateway` |
+| `tokenistt test-request` | Send a short request to verify the gateway and model. Uses the saved virtual API key, or `TOKENISTT_API_KEY`. Use `--list` to find models, `--model <id>` to choose one, and `--dashboard-url <url>` for a link to the exact request. Without a model, the command uses the mock model when available |
 | `tokenistt run <agent>` | Start `claude-code`, `codex` or `antigravity` in this terminal with tracking on; summary when it exits. Claude Code also gets a live status line. `--yes`, `--no-status`; the agent's own options go after `--` |
 | `tokenistt statusline` | The one-line session status Claude Code shows (used by `run`; reads its session JSON on stdin) |
 | `tokenistt init` | Set up this repository: `.tokenistt/` and the local database. Safe to re-run; needs no network |

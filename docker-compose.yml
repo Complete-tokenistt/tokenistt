@@ -104,6 +104,8 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # Paths inside the container that map to the persistent volume
       TX_QUEUE_FILE: /app/gateway_data/tx_queue.jsonl

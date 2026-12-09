@@ -7,6 +7,7 @@ import type { Command } from 'commander';
 import { UsageError } from '../core/errors.js';
 import { Output } from '../core/output.js';
 import { confirm, isInteractive } from '../core/prompt.js';
+import { resolveConfig } from '../config/store.js';
 import { hookCommand, isConnected, planConnect } from '../agents/connect.js';
 import { ADAPTERS, adapterFor } from '../agents/registry.js';
 import { runDoctor } from '../services/doctor.js';
@@ -105,19 +106,22 @@ export async function runSetup(ctx: Context, o: SetupOptions): Promise<void> {
 
   // 5. Gateway
   step(5, 'Gateway (optional)', 'A Tokenistt gateway adds org-wide cost, budgets and policies. Everything above works without one.');
+  let config = ctx.config;
   if (o.gateway === false || o.yes || !interactive) {
     say('Skipped (local-only). Link one later with `tokenistt login`.');
   } else if (await confirm('Do you have a Tokenistt gateway to link?')) {
     say('You will be asked for its URL and a credential: a dashboard token (from the dashboard), an admin secret (operator), or a virtual API key.');
     const code = await runInTerminal(['login'], repo.root);
     if (code !== 0) say('Login did not complete. Try again with `tokenistt login`.');
+    else config = resolveConfig(ctx.env);
   } else {
     say('Skipped (local-only). Link one later with `tokenistt login`.');
   }
 
   // 6. Doctor
   step(6, 'Check', 'A final look that everything is wired up.');
-  const report = await runDoctor({ cfg: ctx.config, client: ctx.makeClient(), nodeVersion: process.version, env: ctx.env, cwd: process.cwd() });
+  const client = ctx.makeClient(config);
+  const report = await runDoctor({ cfg: config, client, nodeVersion: process.version, env: ctx.env, cwd: process.cwd() });
   const mark = { ok: '✔', warn: '!', fail: '✖', skip: '–' } as const;
   for (const c of report.checks) {
     say(`${mark[c.status]} ${c.title}  ${c.detail}`);
@@ -128,7 +132,8 @@ export async function runSetup(ctx: Context, o: SetupOptions): Promise<void> {
     say('');
     say(ctx.out.bold('All set. Next:'));
     say(connected.length ? '  tokenistt watch                follow your agent sessions live' : '  tokenistt agents connect claude-code   track your coding agent');
-    say('  tokenistt                      open the dashboard');
+    if (client.hasKey) say('  tokenistt test-request --list  find gateway models to test');
+    say('  tokenistt                      open the terminal app');
     say('  tokenistt --help               everything else');
   });
   if (!report.ok) process.exitCode = 1;
