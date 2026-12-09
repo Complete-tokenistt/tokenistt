@@ -21,6 +21,8 @@ export interface Attribution {
   feature: string | null;
   customer: string | null;
   employee: string | null;
+  visitor?: string | null;
+  session?: string | null;
 }
 
 export const EMPTY_ATTRIBUTION: Attribution = {
@@ -85,5 +87,7 @@ export async function resolveAttribution(
     feature: header(headers, 'feature'),
     customer: header(headers, 'customer'),
     employee: header(headers, 'employee'),
+    visitor: header(headers, 'visitor'),
+    session: header(headers, 'session'),
   };
 }

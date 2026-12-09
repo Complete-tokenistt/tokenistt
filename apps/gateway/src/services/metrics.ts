@@ -19,6 +19,7 @@ class MetricsRegistry {
     this.register('tokenistt_tokens_prompt_total', 'Total prompt tokens consumed', 'counter');
     this.register('tokenistt_tokens_completion_total', 'Total completion tokens generated', 'counter');
     this.register('tokenistt_latency_ms_sum', 'Sum of request latency in milliseconds', 'counter');
+    this.register('tokenistt_breaker_trips_total', 'Agent runs the breaker tripped or flagged', 'counter');
   }
 
   private register(name: string, help: string, type: 'counter' | 'gauge') {

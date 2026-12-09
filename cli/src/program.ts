@@ -5,6 +5,7 @@ import { Output, shouldUseColor } from './core/output.js';
 import { createContext, type Context, type GlobalOptions } from './context.js';
 import { registerAgents } from './commands/agents.js';
 import { registerAuth } from './commands/auth.js';
+import { registerBreaker } from './commands/breaker.js';
 import { registerConnect } from './commands/connect.js';
 import { registerGraph } from './commands/graph.js';
 import { registerImpact } from './commands/impact.js';
@@ -44,7 +45,9 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       'after',
       [
         '',
+        'Run `tokenistt` inside a Git repository to start Nano V1 and open project status.',
         'New here? Run `tokenistt setup` for a guided walk-through, or by hand, in a Git repository:',
+        '  tokenistt setup --agent-prompt        print a setup prompt to give your AI coding agent',
         '  tokenistt init                       set up this repo (no network needed)',
         '  tokenistt agents connect claude-code track your coding agent (codex, antigravity too)',
         '  tokenistt run claude                 start your agent here, tracked, with a live status line',
@@ -54,7 +57,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
         'Groups:',
         '  Understand code   map, graph, search, analyze, impact, changes, context, memory',
         '  Watch agents      run, agents, sessions, watch, mcp',
-        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync',
+        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync, breaker',
         '',
         'Everything except the gateway group works offline.',
       ].join('\n'),
@@ -79,12 +82,33 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerWatch(program, getCtx);
   registerRun(program, getCtx);
   registerMemory(program, getCtx);
+  program.command('nano')
+    .description('Show repository context and coding conventions selected by local Nano V1')
+    .argument('[task]', 'coding task to retrieve context for')
+    .action(async (task: string | undefined, _opts: unknown, cmd: Command) => {
+      const ctx = getCtx(cmd);
+      const { requireProject } = await import('./store/project.js');
+      const { openDatabase } = await import('./store/db.js');
+      const { extractMemories } = await import('./memory/extract.js');
+      const { buildContext } = await import('./context/engine.js');
+      const { nanoContext } = await import('./memory/nano.js');
+      const project = requireProject(process.cwd());
+      const db = openDatabase(project.repo.root);
+      try {
+        extractMemories(project, db);
+        const context = await nanoContext(project.repo.root, db, buildContext(project, db, { task: task ?? 'Repository orientation' }));
+        ctx.out.result({ context }, () => ctx.out.line(context));
+      } finally {
+        db.close();
+      }
+    });
   registerContext(program, getCtx);
   registerMcp(program, getCtx);
   registerImpact(program, getCtx);
   registerSearch(program, getCtx);
   registerSync(program, getCtx);
   registerReports(program, getCtx);
+  registerBreaker(program, getCtx);
   return program;
 }
 

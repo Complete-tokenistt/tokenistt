@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     authenticated: true,
     open: isOpenMode(),
+    exhibition: process.env.TOKENISTT_EXHIBITION === "1",
     user: {
       publicId: session.sub,
       orgId: session.orgId,

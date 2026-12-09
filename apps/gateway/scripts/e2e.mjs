@@ -14,6 +14,7 @@ import { writeFileSync, existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import http from 'node:http';
 import pg from 'pg';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -24,8 +25,35 @@ const ADMIN_SECRET = 'e2e-admin-secret-0123456789abcdef0123456789';
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) { console.error('DATABASE_URL is required'); process.exit(2); }
 
+// Fixture provider for the native passthrough endpoints (/v1/messages, /v1/embeddings).
+const fixtureSeen = [];
+const fixture = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', c => (raw += c));
+  req.on('end', () => {
+    let body = {}; try { body = JSON.parse(raw); } catch { /* ignore */ }
+    fixtureSeen.push({ url: req.url, key: req.headers['x-api-key'] || req.headers.authorization, body });
+    if (req.url === '/v1/messages' && body.stream) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('event: message_start\ndata: {"type":"message_start","message":{"model":"claude-3-5-sonnet-20241022","usage":{"input_tokens":2000,"output_tokens":1}}}\n\n');
+      res.write('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":1000}}\n\n');
+      res.end('event: message_stop\ndata: {"type":"message_stop"}\n\n');
+    } else if (req.url === '/v1/messages') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ id: 'msg_e2e', type: 'message', model: 'claude-3-5-sonnet-20241022', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1000, output_tokens: 500 } }));
+    } else if (req.url === '/openai/embeddings') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ object: 'list', data: [{ embedding: [0.1, 0.2] }], model: 'text-embedding-3-small', usage: { prompt_tokens: 2000, total_tokens: 2000 } }));
+    } else { res.writeHead(404); res.end('{}'); }
+  });
+});
+await new Promise(r => fixture.listen(0, '127.0.0.1', r));
+const FIXTURE = `http://127.0.0.1:${fixture.address().port}`;
+
 const env = {
   ...process.env,
+  ANTHROPIC_API_KEY: 'sk-ant-e2e-fixture', ANTHROPIC_BASE_URL: FIXTURE,
+  OPENAI_API_KEY: 'sk-openai-e2e-fixture', OPENAI_BASE_URL: `${FIXTURE}/openai`,
   PORT, MOCK_PROVIDER: '1', DEFAULT_PROVIDER: 'mock', ADMIN_SECRET,
   MASTER_KEY: 'e2e-master-key-0123456789abcdef0123456789abcdef',
   REDIS_URL: process.env.REDIS_URL || 'redis://localhost:6380',
@@ -48,9 +76,9 @@ server.stderr.on('data', d => (serverLog += d));
 const pool = new pg.Pool({ connectionString: DATABASE_URL });
 let orgId;
 
-async function admin(method, path, body, query = '') {
+async function admin(method, path, body, query = '', scope = orgId) {
   const sep = path.includes('?') || query ? '&' : '?';
-  const r = await fetch(`${BASE}/v1/admin${path}${query}${sep}organization_id=${orgId}`, {
+  const r = await fetch(`${BASE}/v1/admin${path}${query}${sep}organization_id=${scope}`, {
     method, headers: { 'content-type': 'application/json', 'x-admin-secret': ADMIN_SECRET }, body: body ? JSON.stringify(body) : undefined,
   });
   const text = await r.text();
@@ -117,8 +145,8 @@ async function main() {
   check('OpenAPI document is served', spec.openapi === '3.1.0' && !!spec.paths['/v1/chat/completions']);
 
   console.log('\nStreaming');
-  async function stream(body) {
-    const r = await fetch(`${BASE}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ ...body, stream: true }) });
+  async function stream(body, headers = {}) {
+    const r = await fetch(`${BASE}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, ...headers }, body: JSON.stringify({ ...body, stream: true }) });
     const raw = await r.text();
     const events = raw.split('\n\n').filter(Boolean);
     const chunks = events.filter(e => e !== 'data: [DONE]').map(e => JSON.parse(e.slice(6)));
@@ -126,6 +154,96 @@ async function main() {
   }
   const st = await stream({ model: 'mock:echo', messages: msg('stream me') });
   check('stream: SSE ends with [DONE] and carries the reply', st.status === 200 && /event-stream/.test(st.type) && st.done && st.text === 'mock reply: stream me', JSON.stringify(st));
+  console.log('Customer journey');
+  const visitor = randomUUID();
+  const secondDevice = randomUUID();
+  const prospect = randomUUID();
+  const session = randomUUID();
+  const lead = randomUUID();
+  const customer = randomUUID();
+  const tags = id => ({ 'x-tokenistt-visitor': id, 'x-tokenistt-session': session });
+  const event = async (path, body, key = token) => {
+    const response = await fetch(`${BASE}/v1/${path}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify(body),
+    });
+    return { status: response.status, json: await response.json() };
+  };
+  const link = (kind, from_id, to_id, key) => event('journey/link', { kind, from_id, to_id }, key);
+  const report = (path, scope = orgId) => admin('GET', '/journey/' + path, undefined, '', scope);
+  const ledger = () => pool.query(
+    "SELECT to_jsonb(t) AS row FROM transactions t WHERE organization_id = $1 AND metadata->>'visitor' IS NOT NULL ORDER BY id", [orgId],
+  ).then(result => result.rows);
+  const streamed = await stream({ model: 'mock:echo', messages: msg('first device') }, tags(visitor));
+  check('journey stream completes', streamed.done);
+  await chat(token, { model: 'mock:echo', messages: msg('second device') }, tags(secondDevice));
+  await chat(token, { model: 'mock:echo', messages: msg('topic classification') }, { ...tags(visitor), 'x-tokenistt-feature': 'topic-classifier' });
+  const ingested = await event('ingest/events', { schema_version: 1, events: [{
+    event_id: randomUUID(), occurred_at: new Date().toISOString(), provider: 'openai', model: 'missing-price',
+    input_tokens: 42, output_tokens: 10, attribution: { visitor: prospect, session: randomUUID(), environment: 'simulated' },
+  }, {
+    event_id: randomUUID(), occurred_at: new Date().toISOString(), provider: 'openai', model: 'gpt-4o-mini',
+    input_tokens: 5000, output_tokens: 500, attribution: { visitor: prospect, session: randomUUID(), environment: 'simulated' },
+  }] });
+  check('journey ingest accepts visitor', ingested.json.accepted === 2, JSON.stringify(ingested));
+  for (let attempt = 0; attempt < 20 && (await ledger()).length !== 5; attempt++) await sleep(100);
+  const before = await ledger();
+  check('streaming preserves visitor and session tags', before.some(({ row }) => row.metadata.visitor === visitor && row.metadata.session === session));
+  const anonymous = await report('summary');
+  check('journey summary shows no cost per outcome at zero conversions',
+    anonymous.json?.data?.visitors === 3 && anonymous.json.data.cost_per_lead === null
+    && anonymous.json.data.cost_per_customer === null && anonymous.json.data.unpriced === 1,
+    anonymous.text);
+  const tagged = await event('journey/topic', { session_id: session, topic: 'features' });
+  check('latest conversation topic replaces previous label', tagged.status === 200
+    && (await event('journey/topic', { session_id: session, topic: 'pricing' })).status === 200);
+  check('first device links to a lead', (await link('visitor_lead', visitor, lead)).status === 201);
+  check('identical link is idempotent', (await link('visitor_lead', visitor, lead)).status === 200);
+  check('second device links to the same lead', (await link('visitor_lead', secondDevice, lead)).status === 201);
+  check('conflicting link cannot overwrite the first link', (await link('visitor_lead', visitor, randomUUID())).status === 409);
+  check('lead links to a customer', (await link('lead_customer', lead, customer)).status === 201);
+
+  const funnel = await report('summary');
+  const totals = funnel.json?.data;
+  const chatSpend = before.reduce((sum, { row }) => sum + (row.feature === 'topic-classifier' ? 0 : Number(row.cost_usd)), 0);
+  check('cost per outcome includes unconverted visitors and excludes classifier overhead',
+    totals?.leads === 1 && totals.customers === 1 && Math.abs(totals.cost_per_customer - chatSpend) < 1e-10
+    && totals.cost_per_lead === totals.cost_per_customer && totals.classifier_cost > 0
+    && totals.waste_share > 0 && totals.includes_simulated,
+    funnel.text);
+  const live = await report('summary?live_only=true');
+  check('live-only skips simulated traffic', live.json?.data?.visitors === 2 && !live.json.data.includes_simulated);
+  const people = await report('people');
+  const stitched = people.json?.data?.find(row => row.id === 'customer.' + customer);
+  const direct = before.reduce((sum, { row }) => sum + (row.metadata.visitor === prospect ? 0 : Number(row.cost_usd)), 0);
+  check('earlier calls from both devices follow the customer', stitched?.visitors === 2 && Math.abs(stitched.cost - direct) < 1e-10, people.text);
+  const timeline = await report('people/customer.' + customer);
+  check('customer timeline includes historical calls and conversion events',
+    timeline.json?.data?.filter(row => row.kind === 'call').length === 3
+    && timeline.json.data.filter(row => row.kind === 'lead').length === 2
+    && timeline.json.data.filter(row => row.kind === 'customer').length === 1, timeline.text);
+  const topics = await report('topics');
+  check('topic report counts conversations and linked outcomes', topics.json?.data?.some(
+    row => row.topic === 'pricing' && row.conversations === 1 && row.leads === 1 && row.customers === 1), topics.text);
+  check('linking leaves original transaction rows unchanged', JSON.stringify(before) === JSON.stringify(await ledger()));
+
+  const other = (await pool.query("INSERT INTO organizations (name, slug) VALUES ('Journey isolation', $1) RETURNING id::text", ['journey-' + randomUUID()])).rows[0].id;
+  try {
+    const otherWorkspace = (await pool.query("INSERT INTO workspaces (organization_id, name, cost_center) VALUES ($1, 'other', 'other') RETURNING id::text", [other])).rows[0].id;
+    const secondKey = await admin('POST', '/keys', { name: 'other', workspace_id: otherWorkspace }, '', other);
+    const otherToken = secondKey.json.token;
+    check('another organization cannot link these visitors or leads',
+      (await link('visitor_lead', visitor, randomUUID(), otherToken)).status === 404
+      && (await link('lead_customer', lead, randomUUID(), otherToken)).status === 404);
+    check('another organization cannot label or read these identities',
+      (await event('journey/topic', { session_id: session, topic: 'other' }, otherToken)).status === 404
+      && (await report('people/customer.' + customer, other)).status === 404
+      && (await report('summary', other)).json?.data?.visitors === 0);
+  } finally {
+    await pool.query('DELETE FROM virtual_keys WHERE organization_id = $1', [other]);
+    await pool.query('DELETE FROM workspaces WHERE organization_id = $1', [other]);
+  }
+
   const sRule = await admin('POST', '/routing-rules', { name: 'stream-smart', strategy: 'fallback', match: { model: 'streamy' }, priority: 1, targets: [{ provider: 'mock', model: 'mock:fail' }, { provider: 'mock', model: 'mock:echo' }] });
   await sleep(100);
   const sr = await stream({ model: 'mock:streamy', messages: msg('route stream') });
@@ -212,6 +330,92 @@ async function main() {
   check('alert recorded for the breach', Array.isArray(alerts) && alerts.length >= 1, JSON.stringify(alerts));
   await admin('PATCH', `/budgets/${b.json.id}`, { is_active: false });
 
+  console.log('\nNative endpoints (/v1/messages, /v1/embeddings)');
+  const anth = (headers, body) => fetch(`${BASE}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...headers }, body: JSON.stringify(body) });
+  const aBody = { model: 'claude-3-5-sonnet-20241022', max_tokens: 8, messages: [{ role: 'user', content: 'hi' }] };
+  const bogus = await anth({ 'x-api-key': 'tktt_live_not_a_real_key' }, aBody);
+  check('/v1/messages rejects an unknown virtual key', bogus.status === 401, String(bogus.status));
+  const am = await anth({ 'x-api-key': token, 'x-tokenistt-feature': 'native-e2e' }, aBody);
+  const amJson = await am.json().catch(() => null);
+  check('/v1/messages works with the virtual key in x-api-key', am.status === 200 && amJson?.id === 'msg_e2e', JSON.stringify(amJson));
+  check('/v1/messages returns the cost header', am.headers.get('x-tokenistt-cost') === '0.010500', am.headers.get('x-tokenistt-cost'));
+  const as = await anth({ 'x-api-key': token, 'x-tokenistt-feature': 'native-e2e' }, { ...aBody, stream: true });
+  const asText = await as.text();
+  check('/v1/messages streams SSE through unchanged', as.status === 200 && asText.includes('message_stop') && asText.includes('"output_tokens":1000'), asText.slice(0, 200));
+  const emb = await fetch(`${BASE}/v1/embeddings`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ model: 'text-embedding-3-small', input: 'hello' }) });
+  const embJson = await emb.json().catch(() => null);
+  check('/v1/embeddings works', emb.status === 200 && embJson?.usage?.prompt_tokens === 2000, JSON.stringify(embJson));
+  check("the client's virtual key never reaches the provider",
+    fixtureSeen.length >= 3 && fixtureSeen.every(c => !String(c.key).includes('tktt_live_')) && fixtureSeen.some(c => c.key === 'sk-ant-e2e-fixture'),
+    JSON.stringify(fixtureSeen.map(c => c.key)));
+  await sleep(500);
+  const nat = (await pool.query(
+    `SELECT endpoint, prompt_tokens, completion_tokens, cost_usd::float AS cost, cost_status, feature
+       FROM transactions WHERE organization_id = $1 AND endpoint IN ('/v1/messages','/v1/embeddings') ORDER BY created_at`, [orgId])).rows;
+  const m1 = nat.find(r => r.endpoint === '/v1/messages' && r.prompt_tokens === 1000);
+  const m2 = nat.find(r => r.endpoint === '/v1/messages' && r.prompt_tokens === 2000);
+  const e1 = nat.find(r => r.endpoint === '/v1/embeddings');
+  check('/v1/messages is in the ledger at the right price, attributed to its feature', m1 && Math.abs(m1.cost - 0.0105) < 1e-9 && m1.feature === 'native-e2e' && m1.cost_status === 'ok', JSON.stringify(nat));
+  check('streamed /v1/messages is in the ledger with usage from the events', m2 && m2.completion_tokens === 1000 && Math.abs(m2.cost - 0.021) < 1e-9, JSON.stringify(nat));
+  check('/v1/embeddings is in the ledger with no completion tokens', e1 && e1.prompt_tokens === 2000 && e1.completion_tokens === 0 && Math.abs(e1.cost - 0.00004) < 1e-9, JSON.stringify(nat));
+
+  console.log('\nRunaway breaker');
+  await pool.query(`INSERT INTO breaker_settings (organization_id, mode) VALUES ($1,'enforce') ON CONFLICT (organization_id) DO UPDATE SET mode = 'enforce', thresholds = '{}'`, [orgId]);
+  await sleep(6000); // the gateway caches settings for 5s
+  const stuckHistory = [{ role: 'user', content: 'fix the test' }, ...[1, 2, 3, 4, 5].flatMap(i => [
+    { role: 'assistant', content: [{ type: 'tool_use', id: `tu_${i}`, name: 'Bash', input: { command: 'npm test' } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu_${i}`, content: '1 failing' }] },
+  ])];
+  const asRun = (run, body) => anth({ 'x-api-key': token, 'x-tokenistt-run': run }, { ...aBody, ...body });
+  const upstreamBefore = fixtureSeen.length;
+  const stuck = await asRun('loop-1', { messages: stuckHistory });
+  const stuckJson = await stuck.json().catch(() => null);
+  check('a looping run on /v1/messages is stopped with 403 circuit_open', stuck.status === 403 && stuckJson?.error?.code === 'circuit_open' && stuckJson?.error?.rule === 'tool_loop', `${stuck.status} ${JSON.stringify(stuckJson)}`);
+  check('the stopped request never reaches the provider', fixtureSeen.length === upstreamBefore, String(fixtureSeen.length - upstreamBefore));
+  const healthy = await asRun('healthy-1', {});
+  check('another run on the same key keeps working', healthy.status === 200, String(healthy.status));
+  await sleep(700);
+  const brow = (await pool.query(`SELECT cost_usd::float AS cost, error_code FROM transactions WHERE organization_id = $1 AND provider = 'breaker' ORDER BY id DESC LIMIT 1`, [orgId])).rows[0];
+  check('the stopped request is in the ledger at no cost', brow?.error_code === 'circuit_open' && brow.cost === 0, JSON.stringify(brow));
+  const btrip = (await pool.query(`SELECT status, rule FROM breaker_trips WHERE organization_id = $1 AND run_id = 'loop-1'`, [orgId])).rows;
+  check('one open trip is recorded', btrip.length === 1 && btrip[0].status === 'open' && btrip[0].rule === 'tool_loop', JSON.stringify(btrip));
+
+  const oStuck = [{ role: 'user', content: 'fix' }, ...[1, 2, 3, 4, 5].flatMap(i => [
+    { role: 'assistant', content: null, tool_calls: [{ id: `c${i}`, type: 'function', function: { name: 'run', arguments: '{"c":"npm test"}' } }] },
+    { role: 'tool', content: 'fail', tool_call_id: `c${i}` },
+  ])];
+  const ochat = await chat(token, { model: 'mock:echo', messages: oStuck }, { 'x-tokenistt-run': 'loop-chat' });
+  check('a looping run on /v1/chat/completions is stopped too', ochat.status === 403 && ochat.json?.error?.code === 'circuit_open', `${ochat.status} ${JSON.stringify(ochat.json)}`);
+
+  await pool.query(`UPDATE breaker_settings SET thresholds = '{"token_burn": 100}' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+  const s1 = await asRun('stream-burn', { stream: true });
+  await s1.text();
+  await sleep(800);
+  const s2 = await asRun('stream-burn', { messages: [{ role: 'user', content: 'again' }] });
+  const s2Json = await s2.json().catch(() => null);
+  check('usage from a streamed response counts toward the limits', s1.status === 200 && s2.status === 403 && s2Json?.error?.rule === 'token_burn', `${s1.status} ${s2.status} ${JSON.stringify(s2Json)}`);
+
+  await pool.query(`UPDATE breaker_settings SET mode = 'alert_only', thresholds = '{}' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+  const soft = await asRun('loop-soft', { messages: stuckHistory });
+  await soft.text();
+  check('alert_only never blocks and says what it would have done', soft.status === 200 && soft.headers.get('x-tokenistt-breaker') === 'would_trip; rule=tool_loop', `${soft.status} ${soft.headers.get('x-tokenistt-breaker')}`);
+  // switching to enforce while a run is only flagged must leave a trip that can be resumed
+  await admin('PATCH', '/breaker/settings', { mode: 'enforce' });
+  const hard = await asRun('loop-soft', { messages: stuckHistory });
+  const hardJson = await hard.json().catch(() => null);
+  await sleep(800);
+  const waiting = (await admin('GET', '/breaker/trips?status=open')).json ?? [];
+  check('after alert_only → enforce, the id in the 403 is an open trip',
+    hard.status === 403 && waiting.some(t => t.id === hardJson?.error?.trip_id), `${hard.status} ${hardJson?.error?.trip_id} ${JSON.stringify(waiting.map(t => t.id))}`);
+  const freed = await admin('POST', `/breaker/trips/${hardJson?.error?.trip_id}/resume`);
+  const after = await asRun('loop-soft', { messages: stuckHistory });
+  await after.text();
+  check('and resuming it releases the run', freed.status === 200 && after.status === 200, `${freed.status} ${after.status}`);
+  await pool.query(`UPDATE breaker_settings SET mode = 'off' WHERE organization_id = $1`, [orgId]);
+  await sleep(6000);
+
   console.log('\nAttribution & audit');
   const attr = (await admin('GET', '/attribution')).json;
   check('spend attributed to feature=search and repo=acme/api', attr.some(a => a.dimension === 'feature' && a.value === 'search') && attr.some(a => a.dimension === 'repo' && a.value === 'acme/api'), JSON.stringify(attr).slice(0, 300));
@@ -235,11 +439,12 @@ try {
   failed = true;
   console.error('\nE2E aborted:', err.message);
 } finally {
+  fixture.close();
   server.kill();
   await sleep(300);
   try {
     if (orgId) {
-      for (const t of ['approval_requests', 'budget_alerts', 'budgets', 'policies', 'routing_rules', 'provider_keys', 'transactions', 'virtual_keys', 'workspaces']) {
+      for (const t of ['journey_topics', 'journey_links', 'approval_requests', 'budget_alerts', 'budgets', 'policies', 'routing_rules', 'provider_keys', 'transactions', 'virtual_keys', 'workspaces']) {
         await pool.query(`DELETE FROM ${t} WHERE organization_id = $1`, [orgId]);
       }
     }

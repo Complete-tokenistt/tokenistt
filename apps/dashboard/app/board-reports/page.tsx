@@ -1,19 +1,17 @@
-"use client";
-
-import Link from "next/link";
+﻿import Link from "next/link";
 
 export default function BoardReportsPage() {
   return (
-    <div className="card" style={{ padding: "48px 20px", textAlign: "center" }}>
-      <div style={{ fontSize: 15, color: "var(--fg-2)", marginBottom: 8 }}>
-        No board reports yet
-      </div>
-      <p style={{ fontSize: 13, color: "var(--fg-4)", maxWidth: 520, margin: "0 auto 16px" }}>
-        Report templates, schedules and recipients are not configured. Reports will use your real spend and budget data once you have gateway traffic.
+    <section className="card" style={{ padding: 20 }}>
+      <h2>Export spending records</h2>
+      <p className="muted" style={{ marginBlock: 10 }}>
+        Download recorded transactions as a CSV. To export the rows from a specific dashboard view,
+        open the spending ledger and apply filters there.
       </p>
-      <Link href="/onboarding" className="btn btn-ghost btn-sm mono">
-        Send your first request →
-      </Link>
-    </div>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <a href="/api/reports/export?format=csv" className="btn btn-primary btn-sm">Download spending CSV</a>
+        <Link href="/usage" className="btn btn-ghost btn-sm">Open spending ledger</Link>
+      </div>
+    </section>
   );
 }

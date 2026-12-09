@@ -1,18 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useDashboard } from "@/components/DashboardShell";
 import { gatewayFetch } from "@/lib/useGateway";
+import VerifyConnection from "@/components/VerifyConnection";
 
-type Lang = "python" | "node" | "curl";
 type TestOption = { provider: string; model: string };
 type TestResult = {
-  model: string; provider: string | null; content: string; prompt_tokens: number | null;
-  completion_tokens: number | null; cost_usd: number | null; cost_status: string | null; latency_ms: number;
+  request_id: string | null;
+  model: string;
+  provider: string | null;
+  content: string;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  cost_usd: number | null;
+  cost_status: string | null;
+  latency_ms: number;
 };
 
-const STEPS = ["Create a key", "Send a request", "Connect your tools"];
+const sources = [
+  { name: "AI application", detail: "Send a request from your app through the gateway.", keyName: "support-assistant", href: "/docs#first-request" },
+  { name: "Coding agent & CLI", detail: "Track agent sessions and investigate runaway runs.", keyName: "coding-agent", href: "/agent-activity" },
+  { name: "SDK", detail: "Use the gateway with your existing Python or TypeScript client.", keyName: "application-sdk", href: "/docs#sdk" },
+  { name: "MCP", detail: "Give a connected assistant access to Tokenistt tools.", keyName: "mcp-client", href: "/docs#mcp" },
+];
+const steps = ["Choose a source", "Create an application key", "Send a test request", "Follow the request"];
+const walkthrough = [
+  { title: "Inspect activity", description: "Open the request trace, then follow coding agents, alerts and administrative decisions.", pages: [["Requests", "/requests"], ["Agent sessions", "/agent-activity"], ["Flagged runs", "/runs"], ["Alerts", "/alerts"], ["Audit log", "/audit"]] },
+  { title: "Understand spending", description: "Follow costs to applications and teams, compare invoice totals, and plan for the next period.", pages: [["Spending ledger", "/usage"], ["By application", "/cost-attribution"], ["Cost centers", "/cost-centers"], ["Allocations", "/chargebacks"], ["Cost per outcome", "/unit-economics"], ["Invoices", "/reconciliation"], ["Forecast", "/forecasting"], ["Reports", "/board-reports"]] },
+  { title: "Apply controls", description: "Set spending limits and review policy outcomes.", pages: [["Budgets", "/budgets"], ["Rules", "/governance"], ["Approvals", "/approvals"], ["Unapproved usage", "/shadow-ai"]] },
+  { title: "Optimize requests", description: "Compare models, evaluate a prompt set, and test a routing decision before activating it.", pages: [["Routing rules", "/routing"], ["AI models", "/model-comparison"], ["Benchmarks", "/benchmark"]] },
+  { title: "Connect the workspace", description: "Manage providers, application credentials and the systems you use to attribute spending.", pages: [["Providers", "/providers"], ["Provider credentials", "/settings"], ["Application keys", "/keys"], ["Connectors", "/connectors"], ["Team", "/team"]] },
+];
+
+type Lang = "python" | "node" | "curl";
 
 function snippet(lang: Lang, url: string, key: string, model: string) {
   if (lang === "python") {
@@ -44,182 +66,204 @@ console.log(r.choices[0].message.content);`;
 export default function OnboardingPage() {
   const { notify } = useDashboard();
   const [step, setStep] = useState(0);
-
-  const [keyName, setKeyName] = useState("my-laptop");
+  const [source, setSource] = useState(sources[0]);
+  const [keyName, setKeyName] = useState(sources[0].keyName);
   const [creating, setCreating] = useState(false);
-  const [keyError, setKeyError] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
-
-  const [gatewayUrl, setGatewayUrl] = useState("http://localhost:3000");
+  const [keyCreated, setKeyCreated] = useState(false);
+  const [createdKeyId, setCreatedKeyId] = useState("");
   const [options, setOptions] = useState<TestOption[]>([]);
-  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState("");
+  const [discovering, setDiscovering] = useState(true);
   const [model, setModel] = useState("");
-  const [lang, setLang] = useState<Lang>("python");
+  const [message, setMessage] = useState("Say hello in five words.");
+  const [gatewayUrl, setGatewayUrl] = useState("");
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
-  const [testError, setTestError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [showConnection, setShowConnection] = useState(false);
+  const [language, setLanguage] = useState<Lang>("curl");
 
   useEffect(() => {
-    fetch("/api/test-request")
-      .then(async (r) => {
-        const d = await r.json();
-        if (!r.ok) throw new Error(d?.error?.message ?? `HTTP ${r.status}`);
-        setOptions(d.providers ?? []);
-        if (d.gateway_url) setGatewayUrl(d.gateway_url);
-        if (d.providers?.[0]) setModel(d.providers[0].model);
-      })
-      .catch((e) => setOptionsError(e.message));
+    const controller = new AbortController();
+    async function discoverProviders() {
+      try {
+        const response = await fetch("/api/test-request", { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data?.error?.message ?? "Could not load provider options.");
+        setOptions(data.providers ?? []);
+        setGatewayUrl(data.gateway_url);
+        setModel(data.providers?.[0]?.model ?? "");
+      } catch (failure) {
+        if (!controller.signal.aborted) setProviderError(failure instanceof Error ? failure.message : "Could not load providers.");
+      } finally {
+        if (!controller.signal.aborted) setDiscovering(false);
+      }
+    }
+    void discoverProviders();
+    return () => controller.abort();
   }, []);
 
-  async function createKey(e: React.FormEvent) {
-    e.preventDefault();
-    setKeyError(null);
+  async function createKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (creating || !keyName.trim()) return;
     setCreating(true);
+    setError("");
     try {
-      const out = await gatewayFetch<{ token: string }>("keys", { method: "POST", body: JSON.stringify({ name: keyName.trim() }) });
-      setApiKey(out.token);
-      setStep(1);
-    } catch (err: any) {
-      setKeyError(err.message);
+      const key = await gatewayFetch<{ token: string; id: string }>("keys", { method: "POST", body: JSON.stringify({ name: keyName.trim() }) });
+      setApiKey(key.token);
+      setCreatedKeyId(key.id);
+      setKeyCreated(true);
+      setStep(2);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Application key creation failed.");
     } finally {
       setCreating(false);
     }
   }
 
-  async function sendTest() {
+  async function sendRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending || !apiKey || !model || !message.trim()) return;
     setSending(true);
-    setTestError(null);
-    setResult(null);
+    setError("");
     try {
-      const res = await fetch("/api/test-request", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ virtualKey: apiKey, model }),
+      const response = await fetch("/api/test-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ virtualKey: apiKey, model, prompt: message.trim() }),
       });
-      const d = await res.json();
-      if (!res.ok || !d.success) throw new Error(d.error ?? `HTTP ${res.status}`);
-      setResult(d);
-      notify("Request sent — it is now in Request history");
-    } catch (err: any) {
-      setTestError(err.message);
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error?.message ?? data.error ?? "The gateway could not complete the request.");
+      setResult(data);
+      setStep(3);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Sending the request failed.");
     } finally {
       setSending(false);
     }
   }
 
-  const shownModel = model || "gpt-4o-mini";
-  const code = snippet(lang, gatewayUrl, apiKey || "tktt_live_…", shownModel);
+  async function copyKey() {
+    try {
+      await navigator.clipboard.writeText(apiKey);
+      notify("Application key copied");
+    } catch {
+      setError("Clipboard access is unavailable. Select the application key and copy it.");
+    }
+  }
+
+  function changeStep(nextStep: number) {
+    setError("");
+    setStep(nextStep);
+  }
+
+  const requestHref = result?.request_id ? `/requests?request=${encodeURIComponent(result.request_id)}` : "/requests";
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", paddingBottom: 60 }}>
-      <div style={{ display: "flex", gap: 8, marginBottom: 32 }}>
-        {STEPS.map((s, i) => (
-          <div key={s} style={{ flex: 1 }}>
-            <div style={{ height: 4, borderRadius: 2, background: i <= step ? "var(--violet)" : "var(--bg-3)" }} />
-            <div className="mono" style={{ fontSize: 11, marginTop: 6, color: i === step ? "var(--violet)" : i < step ? "var(--fg-2)" : "var(--fg-4)" }}>
-              {i + 1}. {s}
-            </div>
-          </div>
-        ))}
-      </div>
+    <div className="dash-setup">
+      <section className="card dash-setup-journey" aria-labelledby="setup-step-title">
+        <ol className="dash-setup-steps" aria-label="Setup progress">{steps.map((label, index) => (
+          <li key={label} data-complete={index < step} aria-current={index === step ? "step" : undefined}>
+            <span>{index < step ? "✓" : index + 1}</span>{label}
+          </li>
+        ))}</ol>
 
-      {step === 0 && (
-        <form onSubmit={createKey} className="card" style={{ padding: 22 }}>
-          <h2 style={{ fontSize: 18, margin: "0 0 6px" }}>Create your API key</h2>
-          <p style={{ fontSize: 14, color: "var(--fg-3)", margin: "0 0 18px", lineHeight: 1.5 }}>
-            Your apps and editors use this key instead of a provider key. Tokenistt forwards each request to the provider and records its cost.
-          </p>
-          <label style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 14 }}>
-            <span className="mono" style={{ fontSize: 11, color: "var(--fg-4)" }}>NAME</span>
-            <input className="mono dash-input" required value={keyName} onChange={(e) => setKeyName(e.target.value)} />
-          </label>
-          {keyError && <div className="mono" style={{ color: "var(--red)", fontSize: 12.5, marginBottom: 12 }}>{keyError}</div>}
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <button type="submit" className="btn btn-violet" disabled={creating || !keyName.trim()}>{creating ? "Creating…" : "Create key"}</button>
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>I already have a key</button>
-          </div>
-        </form>
-      )}
+        {step === 0 && <>
+          <h2 id="setup-step-title">Choose what you want to connect</h2>
+          <p>Start with one source. Tokenistt records its requests and costs so you can monitor usage and apply rules.</p>
+          <fieldset className="dash-setup-sources">
+            <legend className="sr-only">Connection source</legend>
+            {sources.map(item => <label key={item.name}>
+              <input type="radio" name="source" checked={item === source} onChange={() => { setSource(item); setKeyName(item.keyName); }} />
+              <span><strong>{item.name}</strong><small>{item.detail}</small></span>
+            </label>)}
+          </fieldset>
+          <button className="btn btn-primary" onClick={() => changeStep(1)}>Continue</button>
+        </>}
 
-      {step === 1 && (
-        <div className="card" style={{ padding: 22 }}>
-          <h2 style={{ fontSize: 18, margin: "0 0 6px" }}>Send a request</h2>
-          {apiKey ? (
-            <div style={{ marginBottom: 16 }}>
-              <div className="mono" style={{ fontSize: 11, color: "var(--violet)", marginBottom: 6 }}>YOUR KEY · shown once — copy it now</div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <code className="mono" style={{ fontSize: 12.5, wordBreak: "break-all", flex: 1 }}>{apiKey}</code>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { navigator.clipboard?.writeText(apiKey); notify("Key copied"); }}>Copy</button>
-              </div>
-            </div>
-          ) : (
-            <label style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
-              <span className="mono" style={{ fontSize: 11, color: "var(--fg-4)" }}>YOUR API KEY</span>
-              <input className="mono dash-input" value={apiKey} onChange={(e) => setApiKey(e.target.value.trim())} placeholder="tktt_live_…" />
-            </label>
+        {step === 1 && <form onSubmit={createKey}>
+          <h2 id="setup-step-title">Create an application key</h2>
+          <p>Give the credential a recognizable name so you can find it under Application keys.</p>
+          <label className="dash-setup-field">Key name<input className="dash-input" value={keyName} onChange={event => setKeyName(event.target.value)} required /></label>
+          <div className="dash-setup-actions">
+            <button className="btn btn-primary" disabled={creating || !keyName.trim()}>{creating ? "Creating…" : "Create key"}</button>
+            <button type="button" className="btn btn-ghost" disabled={creating} onClick={() => {
+              setApiKey(""); setKeyCreated(false); setCreatedKeyId(""); changeStep(2);
+            }}>Use an existing key</button>
+            <button type="button" className="btn btn-ghost" disabled={creating} onClick={() => changeStep(0)}>Back</button>
+          </div>
+        </form>}
+
+        {step === 2 && <form onSubmit={sendRequest}>
+          <h2 id="setup-step-title">Send your first request</h2>
+          <p>Send one request through the gateway and see the recorded outcome.</p>
+          {keyCreated ? <div className="dash-setup-secret">
+            <div><strong>Copy your application key</strong><code>{apiKey}</code></div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={copyKey}>Copy key</button>
+          </div> : (
+            <label className="dash-setup-field">Application key<input className="dash-input" type="password" autoComplete="off" value={apiKey} onChange={event => setApiKey(event.target.value.trim())} required /></label>
           )}
+          <label className="dash-setup-field">Model
+            {options.length ? <select className="dash-select" value={model} onChange={event => setModel(event.target.value)}>
+              {options.map(item => <option key={item.model} value={item.model}>{item.model} ({item.provider})</option>)}
+            </select> : <input className="dash-input" value={model} onChange={event => setModel(event.target.value)} placeholder={discovering ? "Checking providers…" : "Enter a model ID"} required />}
+          </label>
+          {providerError && <p role="status">{providerError}</p>}
+          {!discovering && !options.length && <p><Link className="dash-setup-link" href="/settings">Configure provider credentials</Link> or enter the ID of a model already available to you.</p>}
+          <label className="dash-setup-field">Message
+            <textarea className="dash-input" rows={3} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} required />
+          </label>
+          <div className="dash-setup-actions">
+            <button className="btn btn-primary" disabled={sending || !apiKey || !model || !message.trim()}>{sending ? "Sending…" : "Send message"}</button>
+            <button type="button" className="btn btn-ghost" disabled={sending} onClick={() => changeStep(1)}>Back</button>
+          </div>
+        </form>}
 
-          <label style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 16 }}>
-            <span className="mono" style={{ fontSize: 11, color: "var(--fg-4)" }}>MODEL</span>
-            {options.length > 0 ? (
-              <select className="mono dash-select" value={model} onChange={(e) => setModel(e.target.value)}>
-                {options.map((o) => <option key={o.model} value={o.model}>{o.model} ({o.provider})</option>)}
+        {step === 3 && result && <>
+          <h2 id="setup-step-title">Your request completed</h2>
+          {result.content && <blockquote className="dash-setup-reply">{result.content}</blockquote>}
+          <dl className="dash-setup-results">
+            <div><dt>Model</dt><dd>{result.model}</dd></div>
+            <div><dt>Token usage</dt><dd>{result.prompt_tokens ?? "—"} in · {result.completion_tokens ?? "—"} out</dd></div>
+            <div><dt>Cost</dt><dd>{result.cost_status === "COST_UNAVAILABLE" || result.cost_usd == null ? "Unavailable" : `$${result.cost_usd.toFixed(6)}`}</dd></div>
+            <div><dt>Round-trip time</dt><dd>{result.latency_ms} ms</dd></div>
+          </dl>
+          <div className="dash-setup-actions">
+            <Link className="btn btn-primary" href={requestHref}>Open request trace</Link>
+            <button type="button" className="btn btn-ghost" onClick={() => changeStep(2)}>Send another message</button>
+            <Link className="btn btn-ghost" href="/usage">View spending ledger</Link>
+            <button className="btn btn-ghost" onClick={() => setShowConnection(!showConnection)} aria-expanded={showConnection}>Connection details</button>
+          </div>
+          {showConnection && <>
+          <div className="dash-setup-secret">
+            <div><strong>{source.name}</strong>{gatewayUrl && <code>{gatewayUrl}/v1</code>}<Link className="dash-setup-link" href={source.href}>Open setup details</Link></div>
+            {apiKey && <button className="btn btn-ghost btn-sm" onClick={copyKey}>Copy key</button>}
+          </div>
+          {gatewayUrl && <div>
+            <label className="dash-setup-field">Request example
+              <select className="dash-select" value={language} onChange={event => setLanguage(event.target.value as Lang)}>
+                <option value="curl">curl</option><option value="node">TypeScript</option><option value="python">Python</option>
               </select>
-            ) : (
-              <input className="mono dash-input" value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o-mini" />
-            )}
-            {optionsError && <span className="mono" style={{ fontSize: 12, color: "var(--red)" }}>{optionsError}</span>}
-            {!optionsError && options.length === 0 && (
-              <span style={{ fontSize: 12.5, color: "var(--fg-3)" }}>
-                No provider is configured on the gateway yet. Set <code>MOCK_PROVIDER=1</code> to try it offline, or add a provider key under <Link href="/providers" style={{ color: "var(--violet)" }}>Providers &amp; Keys</Link>.
-              </span>
-            )}
-          </label>
+            </label>
+            <pre className="dash-setup-code">{snippet(language, gatewayUrl, "<application-key>", result.model)}</pre>
+          </div>}
+          </>}
+        </>}
+        {error && <p className="dash-setup-error" role="alert">{error}</p>}
+        {step >= 2 && <VerifyConnection createdKey={createdKeyId} gateway={gatewayUrl} codingAgent={source.keyName === "coding-agent"} />}
+      </section>
 
-          <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-            {(["python", "node", "curl"] as Lang[]).map((l) => (
-              <button key={l} type="button" onClick={() => setLang(l)} className="mono"
-                style={{ padding: "4px 10px", fontSize: 12, borderRadius: 4, cursor: "pointer", border: "1px solid " + (lang === l ? "var(--violet)" : "var(--line-soft)"), background: "transparent", color: lang === l ? "var(--violet)" : "var(--fg-3)" }}>
-                {l}
-              </button>
-            ))}
-          </div>
-          <pre className="mono" style={{ background: "var(--bg-2)", border: "1px solid var(--line-soft)", borderRadius: 6, padding: 14, fontSize: 12.5, overflowX: "auto", margin: "0 0 16px" }}>{code}</pre>
-
-          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <button type="button" className="btn btn-violet" disabled={sending || !apiKey || !model} onClick={sendTest}>{sending ? "Sending…" : "Send it from here"}</button>
-            <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>{result ? "Continue →" : "Skip"}</button>
-          </div>
-          {testError && <div className="mono" style={{ color: "var(--red)", fontSize: 12.5, marginTop: 12 }}>{testError}</div>}
-          {result && (
-            <div style={{ marginTop: 16, padding: "12px 14px", background: "var(--bg-2)", border: "1px solid var(--line-soft)", borderRadius: 6 }}>
-              <div className="mono" style={{ fontSize: 11, color: "var(--fg-4)" }}>REPLY</div>
-              <div style={{ fontSize: 14, margin: "4px 0 10px" }}>{result.content || "(empty reply)"}</div>
-              <div className="mono" style={{ fontSize: 12.5, color: "var(--fg-3)" }}>
-                {result.provider ?? "provider"} · {result.prompt_tokens ?? "?"} in / {result.completion_tokens ?? "?"} out tokens ·{" "}
-                {result.cost_usd == null ? "cost n/a" : result.cost_status === "COST_UNAVAILABLE" ? "price unknown ($0)" : `$${result.cost_usd.toFixed(6)}`} · {result.latency_ms} ms
-              </div>
-            </div>
-          )}
+      <section aria-labelledby="walkthrough-title">
+        <h2 id="walkthrough-title">Explore your workspace</h2>
+        <Link className="dash-setup-link" href="/demo">Open the local breaker demo</Link>
+        <div className="dash-walkthrough-grid">
+          {walkthrough.map(item => <article key={item.title} className="card">
+            <h3>{item.title}</h3><p>{item.description}</p>
+            <ul>{item.pages.map(([label, href]) => <li key={href}><Link href={href}>{label}</Link></li>)}</ul>
+          </article>)}
         </div>
-      )}
-
-      {step === 2 && (
-        <div className="card" style={{ padding: 22 }}>
-          <h2 style={{ fontSize: 18, margin: "0 0 6px" }}>Connect your tools</h2>
-          <p style={{ fontSize: 14, color: "var(--fg-3)", margin: "0 0 14px", lineHeight: 1.5 }}>
-            Anything that accepts an OpenAI base URL works. Use <code className="mono">{gatewayUrl}/v1</code> and your key in Continue, Cline, the OpenAI SDKs, LangChain and the rest.
-            Cursor needs a publicly reachable HTTPS URL — see the guide.
-          </p>
-          <ul style={{ fontSize: 14, color: "var(--fg-2)", lineHeight: 1.9, paddingLeft: 18, margin: "0 0 18px" }}>
-            <li><Link href="/docs" style={{ color: "var(--violet)" }}>Editor &amp; SDK setup guide</Link> (VS Code, Continue, Cline, Cursor, MCP)</li>
-            <li><Link href="/requests" style={{ color: "var(--violet)" }}>Request history</Link> — every call, with cost and latency</li>
-            <li><Link href="/providers" style={{ color: "var(--violet)" }}>Providers &amp; Keys</Link> — add your OpenAI / Anthropic / Groq keys</li>
-            <li><Link href="/budgets" style={{ color: "var(--violet)" }}>Budgets</Link> and <Link href="/routing" style={{ color: "var(--violet)" }}>Routing</Link> — control spend</li>
-            <li><Link href="/keys" style={{ color: "var(--violet)" }}>API keys</Link> — create more, revoke old ones</li>
-          </ul>
-          <Link href="/" className="btn btn-violet">Go to the dashboard</Link>
-        </div>
-      )}
+      </section>
     </div>
   );
 }

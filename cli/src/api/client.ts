@@ -7,6 +7,7 @@
  *   requests that are safe to repeat (GET, or `idempotent: true` such as ingest keyed by event_id).
  * - Errors are mapped to typed CliErrors with a hint; credentials are scrubbed from every message.
  */
+import { scryptSync } from 'node:crypto';
 import { ApiError, AuthError, CliError, NetworkError } from '../core/errors.js';
 import { redactText } from '../core/redact.js';
 import type { ResolvedConfig } from '../config/store.js';
@@ -43,6 +44,7 @@ export class ApiClient {
   private readonly baseDelayMs: number;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (line: string) => void;
+  private syncDestinationId?: string;
 
   constructor(private readonly cfg: Pick<ResolvedConfig, 'apiUrl' | 'token' | 'adminSecret' | 'organizationId' | 'apiKey'>, private readonly opts: ClientOptions = {}) {
     this.f = opts.fetch ?? fetch;
@@ -61,6 +63,13 @@ export class ApiClient {
   }
   get hasKey(): boolean {
     return !!this.cfg.apiKey;
+  }
+
+  /** Local sync namespace. The stored identifier is derived from the destination and credential. */
+  get syncDestination(): string {
+    const address = this.baseUrl.replace(/\/+$/, '');
+    this.syncDestinationId ??= scryptSync(this.cfg.apiKey ?? '', `Tokenistt sync destination: ${address}`, 32).toString('hex');
+    return this.syncDestinationId;
   }
 
   private headers(mode: AuthMode): Record<string, string> {
@@ -160,7 +169,12 @@ export class ApiClient {
       /* body is not JSON */
     }
     message = redactText(message);
-    if (res.status === 401) return new AuthError(`The gateway rejected the credentials: ${message}`, 'Run `tokenistt login` again; dashboard tokens expire.');
+    if (res.status === 401) {
+      const hint = path === '/v1/usage/me' || path === '/v1/sync'
+        ? `Use an active application key from the dashboard connected to ${this.baseUrl}.`
+        : 'Run `tokenistt login` again; dashboard tokens expire.';
+      return new AuthError(`The gateway rejected the credentials: ${message}`, hint);
+    }
     if (res.status === 403) return new ApiError(`Not allowed: ${message}`, 403, 'Your role lacks permission for this action. `tokenistt auth whoami` shows your role.');
     if (res.status === 404) return new ApiError(`Not found: ${path} (${message})`, 404, 'The gateway may be older than this CLI and missing this endpoint.');
     if (res.status === 429) return new ApiError(`Rate limited: ${message}`, 429, 'Wait a moment and try again.');

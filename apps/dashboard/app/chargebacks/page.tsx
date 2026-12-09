@@ -74,7 +74,7 @@ export default function ChargebacksPage() {
 
   function saveMapping() {
     setEditing(false);
-    notify("Cost-center mapping saved");
+    notify("Mapping updated for this preview");
   }
 
   return (
@@ -102,7 +102,7 @@ export default function ChargebacksPage() {
             {ledger.length > 0 && (
               editing ? (
                 <button type="button" className="btn btn-violet btn-sm" onClick={saveMapping}>
-                  Save mapping
+                  Apply to preview
                 </button>
               ) : (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>

@@ -47,8 +47,8 @@ export default function ShadowAiPage() {
       </div>
 
       <Section
-        title="Shadow AI — unauthorized usage"
-        description="Surfaced from corporate cards, browser extensions, and expense integrations outside the Tokenistt gateway"
+        title="Flagged gateway requests"
+        description="Shows up to 50 recent requests flagged by the Tokenistt gateway."
       >
         {loading ? (
           <div className="card" style={{ padding: "36px 20px", textAlign: "center", color: "var(--fg-4)", fontSize: 13.5 }}>Loading…</div>
@@ -58,10 +58,10 @@ export default function ShadowAiPage() {
           <div className="card" style={{ padding: "36px 20px", textAlign: "center" }}>
             <div style={{ color: "#22c55e", fontSize: 24, marginBottom: 8 }}>✓</div>
             <div style={{ fontSize: 15, color: "var(--fg)", marginBottom: 6 }}>
-              No unauthorized shadow AI activity detected
+              No flagged gateway requests
             </div>
             <p style={{ fontSize: 13, color: "var(--fg-4)", maxWidth: 520, margin: "0 auto" }}>
-              All AI model calls are properly routed, attributed, and enforced through your Tokenistt gateway policies.
+              Requests flagged by the gateway will appear here.
             </p>
           </div>
         ) : (

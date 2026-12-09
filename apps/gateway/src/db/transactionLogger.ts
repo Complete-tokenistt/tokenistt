@@ -20,6 +20,7 @@ import { incrementCachedBudget, adjustBudgetReservation } from '../services/redi
 import { emitTransactionEvent } from '../services/eventEmitter.js';
 import { upsertHourlyRollup } from '../services/hourlyRollup.js';
 import { enqueueTransaction } from './durableQueue.js';
+import { breaker, observationFrom } from '../services/breaker/index.js';
 
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,10 @@ function usageFacts(payload: TransactionPayload) {
 export async function logTransaction(
   payload: TransactionPayload,
 ): Promise<string | null> {
+  // Counted first and detached: the breaker must never delay or fail a ledger write.
+  const seen = observationFrom(payload);
+  if (seen) void breaker.observe(seen);
+
   if (mockLogger) {
     return mockLogger(payload);
   }
@@ -183,7 +188,12 @@ export async function logTransaction(
         payload.status,
         payload.errorCode ?? null,
         payload.durationMs,
-        JSON.stringify(payload.metadata ?? {}),
+        JSON.stringify({
+          ...payload.metadata,
+          ...(payload.auth.breakerRunId ? { breaker_run_id: payload.auth.breakerRunId } : {}),
+          visitor: payload.auth.attribution?.visitor,
+          session: payload.auth.attribution?.session,
+        }),
         payload.auth.attribution?.teamId ?? null,
         payload.auth.attribution?.projectId ?? null,
         payload.auth.attribution?.environment ?? null,
@@ -305,10 +315,15 @@ export async function logTransaction(
       durationMs: payload.durationMs,
       // Metadata: exclude any sensitive fields (real_api_key is stripped by AuthContext)
       metadata: {
+        visitor: payload.auth.attribution?.visitor,
+        session: payload.auth.attribution?.session,
+        journey_environment: payload.auth.attribution?.environment,
+        journey_feature: payload.auth.attribution?.feature,
         trace_id: (payload.metadata as any)?.trace_id,
         cost_status: (payload.metadata as any)?.cost_status,
         finish_reason: (payload.metadata as any)?.finish_reason,
         model_used: (payload.metadata as any)?.model_used,
+        breaker_run_id: payload.auth.breakerRunId,
       },
       queuedAt: new Date().toISOString(),
       attempts: 0,
