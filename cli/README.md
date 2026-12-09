@@ -118,8 +118,8 @@ The prompt at the bottom is always live. Type a question to search the graph and
 | Screen | Shows |
 |---|---|
 | Home | Project and agent status, plus a live activity feed that narrates real changes (sessions starting, errors, new memories, gateway up or down) |
-| Agents | Connected agents and their sessions: state, tokens, estimated cost, files changed, tests |
-| Memory | What the project remembers; stale entries are marked `?` |
+| Agents | Connected agents and their sessions. Open a session for its models, estimated cost, files changed and tests |
+| Memory | What the project remembers. Stale entries are marked `?`. Open an entry to read it in full |
 | Graph | Node and relationship counts, largest areas, most depended-on symbols |
 | Nano | Placeholder. Not built yet; shows nothing measured |
 | FinOps | Tabs for **Overview**, **Models**, **Daily**, **Weekly** and **Sessions**: tokens and cost from your gateway's ledger (needs `tokenistt login`), and, separately, coding-agent usage recorded on this machine. Weeks start on Monday (UTC). Switch tabs with `[` and `]`, the arrow keys on an empty prompt, or a click |
@@ -127,6 +127,7 @@ The prompt at the bottom is always live. Type a question to search the graph and
 | Key | Action |
 |---|---|
 | Type + Enter | Plain text searches the graph and memory; text starting with `/` runs a command (`/agents`, `/finops`, `/search`, `/refresh`, `/clear`, `/help`, `/quit`) |
+| Enter on an empty prompt | Open the selected session or memory. Scroll to read more and press Esc to return |
 | `Tab` / `Shift+Tab` | Next / previous screen (completes a command while typing `/…`) |
 | `Ctrl+K` | Command palette |
 | Up / Down, PgUp / PgDn, mouse wheel | Select or scroll. `Home` / `End` go to the oldest / newest |
