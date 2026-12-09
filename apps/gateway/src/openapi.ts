@@ -20,15 +20,23 @@ const ADMIN = 'admin' as const;
 
 export const ROUTES: RouteDoc[] = [
   // ── Inference (virtual key) ────────────────────────────────────────────────
-  { method: 'post', path: '/v1/chat/completions', tag: 'Inference', auth: 'virtualKey', summary: 'OpenAI-compatible chat completion through the full pipeline (auth, policy, budgets, routing, cost, logging). Supports stream:true. Optional headers: x-provider, x-tokenistt-{team,project,environment,repo,ticket,sprint,feature,customer,employee}, x-tokenistt-cache, x-tokenistt-compress.' },
+  { method: 'post', path: '/v1/chat/completions', tag: 'Inference', auth: 'virtualKey', summary: 'OpenAI-compatible chat completion through the full pipeline (auth, policy, budgets, routing, cost, logging). Supports stream:true. Optional headers: x-provider, x-tokenistt-{team,project,environment,repo,ticket,sprint,feature,customer,employee,visitor,session}, x-tokenistt-cache, x-tokenistt-compress.' },
   { method: 'post', path: '/v1/batch/chat/completions', tag: 'Inference', auth: 'virtualKey', summary: 'Run up to BATCH_MAX_ITEMS chat completions; each goes through the full pipeline.', body: '{ requests: ChatCompletionRequest[] }' },
   { method: 'get', path: '/v1/models', tag: 'Inference', auth: 'none', summary: 'List supported models and pricing availability.' },
   { method: 'get', path: '/v1/providers', tag: 'Inference', auth: 'none', summary: 'Configured providers.' },
   { method: 'get', path: '/v1/logs', tag: 'Inference', auth: 'virtualKey', summary: 'Request history for the calling virtual key (cursor-paginated).', query: ['limit', 'before', 'status'] },
   { method: 'get', path: '/v1/usage/me', tag: 'Inference', auth: 'virtualKey', summary: 'Spend today and this month, top models and budget headroom for the calling key.' },
-  { method: 'post', path: '/v1/ingest/events', tag: 'Inference', auth: 'virtualKey', summary: 'Record usage events for calls made outside the proxy (SDK / CLI queue). Up to 500 per batch, idempotent on event_id, cost computed server-side from the versioned catalog; no prompt content accepted.', body: '{ schema_version: 1, source?: "sdk"|"cli", events: [{ event_id, occurred_at, provider, model, input_tokens, output_tokens, cached_tokens?, cache_creation_tokens?, latency_ms?, status?, error_code?, streamed?, attribution?: { user, customer, lead, session, feature, environment, project, team, repo, ticket } }] }' },
+  { method: 'post', path: '/v1/ingest/events', tag: 'Inference', auth: 'virtualKey', summary: 'Record usage events for calls made outside the proxy (SDK / CLI queue). Up to 500 per batch, idempotent on event_id, cost computed server-side from the versioned catalog; no prompt content accepted.', body: '{ schema_version: 1, source?: "sdk"|"cli", events: [{ event_id, occurred_at, provider, model, input_tokens, output_tokens, cached_tokens?, cache_creation_tokens?, latency_ms?, status?, error_code?, streamed?, attribution?: { user, visitor, customer, lead, session, feature, environment, project, team, repo, ticket } }] }' },
 
   // ── Platform ───────────────────────────────────────────────────────────────
+  { method: 'post', path: '/v1/journey/link', tag: 'Journey', auth: 'virtualKey', summary: 'Add an organization-scoped identity link.', body: '{ kind: "visitor_lead"|"lead_customer", from_id: string, to_id: string }' },
+  { method: 'post', path: '/v1/journey/topic', tag: 'Journey', auth: 'virtualKey', summary: 'Set the latest conversation topic.', body: '{ session_id: string, topic: "pricing"|"features"|"integrations"|"support"|"off_topic"|"other" }' },
+  ...(['summary', 'people', 'people/{id}', 'topics'] as const).map(report => ({
+    method: 'get' as const, path: '/v1/admin/journey/' + report, tag: 'Journey', auth: ADMIN,
+    permission: 'spend:read', summary: 'Read customer journey ' + report,
+    query: ['since', 'until', 'live_only', ...(report.startsWith('people') ? ['limit', 'offset'] : [])],
+  })),
+
   { method: 'get', path: '/health', tag: 'Platform', auth: 'none', summary: 'Liveness + database status.' },
   { method: 'get', path: '/ready', tag: 'Platform', auth: 'none', summary: 'Readiness. Returns 503 when configured Postgres or required Redis is unavailable.' },
   { method: 'get', path: '/metrics', tag: 'Platform', auth: 'none', summary: 'Prometheus metrics (METRICS_TOKEN bearer, or private network in production).' },
@@ -41,7 +49,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/v1/admin/repositories/{id}/memories', tag: 'Developer intelligence', auth: ADMIN, permission: 'spend:read', summary: 'Current project memory for a repository, with the source of each entry.', query: ['category'] },
   { method: 'get', path: '/v1/admin/agent-sessions', tag: 'Developer intelligence', auth: ADMIN, permission: 'spend:read', summary: 'Coding agent sessions. Null tokens or cost mean unknown, not zero. Costs are estimates and do not count toward budgets.', query: ['agent', 'repository', 'limit'] },
   { method: 'get', path: '/v1/admin/whoami', tag: 'Platform', auth: ADMIN, permission: 'spend:read', summary: 'The authenticated principal (actor, role) and the organization it operates on.' },
-  { method: 'get', path: '/v1/admin/usage/summary', tag: 'Analytics', auth: ADMIN, permission: 'spend:read', summary: 'Requests, tokens, cached tokens, cost, errors and latency percentiles over a period, optionally grouped (provider, model, user, customer, endpoint, project, feature, environment, lead, session, day).', query: ['group_by', 'since', 'until', 'provider', 'model', 'project', 'user', 'limit'] },
+  { method: 'get', path: '/v1/admin/usage/summary', tag: 'Analytics', auth: ADMIN, permission: 'spend:read', summary: 'Requests, tokens, cached tokens, cost, errors and latency percentiles over a period, optionally grouped (provider, model, user, customer, endpoint, project, feature, environment, lead, session, visitor, day).', query: ['group_by', 'since', 'until', 'provider', 'model', 'project', 'user', 'limit'] },
   { method: 'get', path: '/v1/admin/budgets', tag: 'Budgets', auth: ADMIN, permission: 'spend:read', summary: 'List budgets.' },
   { method: 'post', path: '/v1/admin/budgets', tag: 'Budgets', auth: ADMIN, permission: 'budget:write', summary: 'Create a budget for an organization, team, project or virtual key.', body: '{ scope_type, scope_id, cap_usd, period?, warn_threshold_pct?, critical_threshold_pct?, enforcement_mode? }' },
   { method: 'patch', path: '/v1/admin/budgets/{id}', tag: 'Budgets', auth: ADMIN, permission: 'budget:write', summary: 'Update a budget.' },

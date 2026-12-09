@@ -163,7 +163,7 @@ export async function logTransaction(
         payload.status,
         payload.errorCode ?? null,
         payload.durationMs,
-        JSON.stringify(payload.metadata ?? {}),
+        JSON.stringify({ ...payload.metadata, visitor: payload.auth.attribution?.visitor, session: payload.auth.attribution?.session }),
         payload.auth.attribution?.teamId ?? null,
         payload.auth.attribution?.projectId ?? null,
         payload.auth.attribution?.environment ?? null,
@@ -256,6 +256,10 @@ export async function logTransaction(
       durationMs: payload.durationMs,
       // Metadata: exclude any sensitive fields (real_api_key is stripped by AuthContext)
       metadata: {
+        visitor: payload.auth.attribution?.visitor,
+        session: payload.auth.attribution?.session,
+        journey_environment: payload.auth.attribution?.environment,
+        journey_feature: payload.auth.attribution?.feature,
         trace_id: (payload.metadata as any)?.trace_id,
         cost_status: (payload.metadata as any)?.cost_status,
         finish_reason: (payload.metadata as any)?.finish_reason,

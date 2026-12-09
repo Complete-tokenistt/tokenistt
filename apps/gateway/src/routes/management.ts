@@ -592,6 +592,7 @@ managementRouter.get('/whoami', ...endpoint('spend:read', async (req, org) => {
 
 /** Whitelisted grouping expressions: `group_by` never reaches SQL as text. */
 const GROUPS: Record<string, string> = {
+  visitor: "metadata->>'visitor'",
   provider: `t.provider`,
   model: `t.model`,
   user: `t.actor`,
