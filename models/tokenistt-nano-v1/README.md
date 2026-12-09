@@ -2,6 +2,20 @@
 
 Nano is a local Ollama profile for IBM Granite 4.0 Hybrid 350M (340.33M parameters in Ollama), configured for 131,072 tokens. The profile uses the upstream Q8_0 weights.
 
+## Nano v1.1
+
+The [Nano v1.1 profile](https://huggingface.co/adityatiwari12/tokenistt-nano-v1.1) uses the Apache 2.0 Granite 4.0 Hybrid 1B Instruct Q8_0 weights. The download is 1.56 GB. The 366 MB v1 profile is the default.
+
+Set `TOKENISTT_NANO_MODEL=tokenistt-nano-v1.1` in the environment before starting the CLI and any agent that launches its MCP sidecar. On first startup, Tokenistt creates the selected model if Ollama does not already have it. The normal startup and short inference requests use a 4,096-token window. Larger requests can grow up to the configured limit.
+
+The review tool proposes findings against added lines in a unified diff, then asks the model to verify each proposed violation. Each result cites the file, line, and supplied standard. Reproduce the synthetic context-selection and review benchmark from the repository root:
+
+```sh
+node --import tsx models/tokenistt-nano-v1/evaluate.mts tokenistt-nano-v1 tokenistt-nano-v1.1:refined
+```
+
+## Run Nano
+
 Run `tokenistt` with no subcommand from your Git repository. Tokenistt initializes the repository if needed, starts Ollama if it is stopped, creates Nano if it is missing, and warms the model for 30 minutes. Ollama must be installed. When developing from this checkout, build the CLI and invoke its entry point:
 
 ```sh

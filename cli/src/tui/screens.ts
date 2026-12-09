@@ -3,7 +3,7 @@ import { describeCost, sumCosts } from '../agents/sessions.js';
 import type { DashboardData, FinopsData, FinopsRow, UsageGroup } from './data.js';
 import { formatDuration } from './format.js';
 import { CLI_HELP } from './commands.js';
-import { NANO_MODEL, NANO_WINDOW } from '../memory/nano.js';
+import { nanoProfile, NANO_WINDOW } from '../memory/nano.js';
 import type { Glyphs, Tone } from './theme.js';
 
 export interface Seg { t: string; tone?: Tone; bold?: boolean }
@@ -105,11 +105,11 @@ export function graphView(d: DashboardData): View {
 
 export function nanoView(d: DashboardData): View {
   const nano = d.nano;
-  const lines = [head('Nano V1')];
+  const lines = [head('Nano')];
   if (!nano) return { lines: [...lines, L('Nano startup is disabled for this session.', 'dim')], count: 0 };
   const stateLabels = { loaded: 'Loaded in Ollama', installed: 'Installed, idle', missing: 'Model missing', unavailable: 'Ollama unavailable' };
   lines.push(
-    kv('Model', NANO_MODEL),
+    kv('Model', nanoProfile().name),
     kv('Runtime', stateLabels[nano.runtime.state], nano.runtime.state === 'loaded' ? 'ok' : 'warn'),
     kv('Context window', nano.runtime.context ? `${tokens(nano.runtime.context)} tokens` : `${tokens(NANO_WINDOW)} tokens configured`),
     kv('Integrations', nano.configured.map((agent) => agent === 'codex' ? 'Codex' : agent === 'claude-code' ? 'Claude Code' : agent).join(', ') || 'none configured'),
