@@ -38,7 +38,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "commander": "^14.0.3",
     "ink": "6.8.0",
     "picomatch": "^4.0.3",
@@ -62,7 +62,7 @@
     "graphology-types": "0.24.8",
     "ink-testing-library": "^4.0.0",
     "sigma": "3.0.3",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0"
   },
   "repository": {
