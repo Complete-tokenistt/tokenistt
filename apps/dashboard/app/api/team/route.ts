@@ -1,18 +1,9 @@
-/**
- * GET /api/team
- *
- * Returns team attribution data grouped by workspace (cost_center):
- *   - Per-member spend, call count, model mix, last-active
- *   - Daily spend total (for the >$100/day alert rule)
- *   - Team-level model usage aggregate
- */
-
-import { NextRequest, NextResponse } from 'next/server';
-import { dbUnavailable } from "@/lib/db-unavailable";
-import { getPool }      from '@/lib/db';
+﻿import { NextRequest, NextResponse } from 'next/server';
+import { dbUnavailable } from '@/lib/db-unavailable';
+import { getPool } from '@/lib/db';
 import { getSessionFromRequest, unauthorizedResponse } from '@/lib/auth';
 import { MODEL_LABELS } from '@/lib/format';
-import type { ModelTier, TeamMemberStatus } from '@/lib/types';
+import type { MemberModelUsage, ModelTier, TeamView } from '@/lib/types';
 
 function inferTier(model: string): ModelTier {
   if (/opus|gpt-4(?!o-mini)|o1/.test(model)) return 'frontier';
@@ -20,168 +11,97 @@ function inferTier(model: string): ModelTier {
   return 'cheap';
 }
 
-function inferStatus(spendUsd: number, budgetUsd: number): TeamMemberStatus {
-  const pct = budgetUsd > 0 ? (spendUsd / budgetUsd) * 100 : 0;
-  if (pct >= 100) return 'critical';
-  if (pct >= 90)  return 'warning';
-  return 'ok';
-}
-
+/** Organization-wide usage totals and a paginated member/actor breakdown. */
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
-
   if (!process.env.DATABASE_URL) return dbUnavailable();
 
+  const query = req.nextUrl.searchParams;
+  const search = (query.get('search') ?? '').trim().slice(0, 200);
+  const limit = Math.min(100, Math.max(1, Math.trunc(Number(query.get('limit')) || 50)));
+  const offset = Math.min(1_000_000, Math.max(0, Math.trunc(Number(query.get('offset')) || 0)));
+  const orgId = session.orgId;
   try {
     const pool = getPool();
-    const orgId = session.orgId;
-    const monthStart = "date_trunc('month', now())";
-    const dayStart   = "date_trunc('day', now())";
-
-    const [memberRes, modelRes, dailyRes, usersRes] = await Promise.all([
-      // 1. Per-actor spend + call count this month for this organization
-      pool.query<{
-        actor:          string;
-        spend_usd:      string;
-        call_count:     string;
-        last_active:    string;
-        cost_center:    string;
-      }>(`
-        SELECT actor,
-               SUM(cost_usd)::text                    AS spend_usd,
-               COUNT(*)::text                         AS call_count,
-               MAX(created_at)::text                  AS last_active,
-               MAX(cost_center)                       AS cost_center
-        FROM   transactions
-        WHERE  organization_id = $1
-          AND  status     = 'success'
-          AND  created_at >= ${monthStart}
-          AND  actor IS NOT NULL
-        GROUP  BY actor
-        ORDER  BY SUM(cost_usd) DESC
-        LIMIT  50
+    const [roster, totals, models] = await Promise.all([
+      pool.query<{ total: number; members: Array<{
+        id: string; email: string; name: string; role: string | null; identity: string;
+        spend_usd: string; calls: string; tokens: string; last_active: string | null;
+      }> }>(`
+        WITH monthly AS (
+          SELECT lower(actor) AS identity, sum(cost_usd)::text AS spend_usd,
+                 count(*)::text AS calls, coalesce(sum(total_tokens), 0)::text AS tokens,
+                 max(created_at)::text AS last_active
+          FROM transactions WHERE organization_id = $1 AND status = 'success'
+            AND created_at >= date_trunc('month', now()) AND actor IS NOT NULL
+          GROUP BY lower(actor)
+        ), people AS (
+          SELECT DISTINCT ON (lower(email)) public_id::text AS id, email, display_name, role
+          FROM users WHERE organization_id = $1 AND email IS NOT NULL
+          ORDER BY lower(email), id
+        ), roster AS (
+          SELECT coalesce(p.id, 'actor:' || m.identity) AS id,
+                 coalesce(p.email, m.identity) AS email,
+                 coalesce(p.display_name, split_part(coalesce(p.email, m.identity), '@', 1)) AS name,
+                 p.role, coalesce(lower(p.email), m.identity) AS identity,
+                 coalesce(m.spend_usd, '0') AS spend_usd, coalesce(m.calls, '0') AS calls,
+                 coalesce(m.tokens, '0') AS tokens, m.last_active
+          FROM people p FULL OUTER JOIN monthly m ON lower(p.email) = m.identity
+        ), filtered AS (
+          SELECT * FROM roster WHERE $2 = '' OR strpos(lower(email), lower($2)) > 0 OR strpos(lower(name), lower($2)) > 0
+        )
+        SELECT (SELECT count(*)::int FROM filtered) AS total,
+               coalesce((SELECT json_agg(page) FROM (
+                 SELECT * FROM filtered ORDER BY spend_usd::numeric DESC, id LIMIT $3 OFFSET $4
+               ) page), '[]'::json) AS members
+      `, [orgId, search, limit, offset]),
+      pool.query<{ spend: string; daily: string; tokens: string; calls: string; registered: number }>(`
+        SELECT coalesce(sum(cost_usd), 0)::text AS spend,
+               coalesce(sum(cost_usd) FILTER (WHERE created_at >= date_trunc('day', now())), 0)::text AS daily,
+               coalesce(sum(total_tokens), 0)::text AS tokens, count(*)::text AS calls,
+               (SELECT count(*)::int FROM users WHERE organization_id = $1 AND email IS NOT NULL) AS registered
+        FROM transactions WHERE organization_id = $1 AND status = 'success' AND created_at >= date_trunc('month', now())
       `, [orgId]),
-
-      // 2. Per-actor per-model spend this month for this organization
-      pool.query<{
-        actor:      string;
-        model:      string;
-        spend_usd:  string;
-      }>(`
-        SELECT actor,
-               model,
-               SUM(cost_usd)::text AS spend_usd
-        FROM   transactions
-        WHERE  organization_id = $1
-          AND  status     = 'success'
-          AND  created_at >= ${monthStart}
-          AND  actor IS NOT NULL
-        GROUP  BY actor, model
-        ORDER  BY actor, SUM(cost_usd) DESC
-      `, [orgId]),
-
-      // 3. Today's team total spend for this organization
-      pool.query<{ total: string }>(`
-        SELECT COALESCE(SUM(cost_usd), 0)::text AS total
-        FROM   transactions
-        WHERE  organization_id = $1
-          AND  status     = 'success'
-          AND  created_at >= ${dayStart}
-      `, [orgId]),
-
-      // 4. Actual registered organization members
-      pool.query<{ id: string; email: string; role: string; created_at: string }>(`
-        SELECT id::text, email, role, created_at::text
-        FROM   users
-        WHERE  organization_id = $1
-        ORDER  BY created_at ASC
+      pool.query<{ model: string; spend_usd: string }>(`
+        SELECT model, sum(cost_usd)::text AS spend_usd FROM transactions
+        WHERE organization_id = $1 AND status = 'success' AND created_at >= date_trunc('month', now())
+        GROUP BY model ORDER BY sum(cost_usd) DESC
       `, [orgId]),
     ]);
-
-    // Build model-map keyed by actor
-    const modelByActor = new Map<string, { model: string; label: string; spendUsd: number; tier: ModelTier }[]>();
-    for (const row of modelRes.rows) {
-      const arr = modelByActor.get(row.actor) ?? [];
-      arr.push({
-        model:    row.model,
-        label:    MODEL_LABELS[row.model] ?? row.model,
-        spendUsd: parseFloat(row.spend_usd),
-        tier:     inferTier(row.model),
-      });
-      modelByActor.set(row.actor, arr);
+    const page = roster.rows[0]!;
+    const total = totals.rows[0]!;
+    const memberModels = await pool.query<{ identity: string; model: string; spend_usd: string }>(`
+      SELECT lower(actor) AS identity, model, sum(cost_usd)::text AS spend_usd FROM transactions
+      WHERE organization_id = $1 AND status = 'success' AND created_at >= date_trunc('month', now())
+        AND lower(actor) = ANY($2::text[]) GROUP BY lower(actor), model ORDER BY sum(cost_usd) DESC
+    `, [orgId, page.members.map(member => member.identity)]);
+    const byActor = new Map<string, MemberModelUsage[]>();
+    for (const row of memberModels.rows) {
+      const entries = byActor.get(row.identity) ?? [];
+      entries.push({ model: row.model, label: MODEL_LABELS[row.model] ?? row.model, spendUsd: Number(row.spend_usd), tier: inferTier(row.model) });
+      byActor.set(row.identity, entries);
     }
-
-    let members = memberRes.rows.map((r, i) => {
-      const spendUsd  = parseFloat(r.spend_usd);
-      const budgetUsd = 50;
-      return {
-        id:         `u-${i}`,
-        name:       r.actor.split('@')[0] ?? r.actor,
-        email:      r.actor,
-        spendUsd,
-        budgetUsd,
-        calls:      parseInt(r.call_count, 10),
-        lastActive: r.last_active,
-        status:     inferStatus(spendUsd, budgetUsd),
-        models:     modelByActor.get(r.actor) ?? [],
-      };
-    });
-
-    // If no transactions yet, show the actual organization registered users with $0 spend
-    if (members.length === 0 && usersRes.rows.length > 0) {
-      members = usersRes.rows.map((u, i) => ({
-        id:         u.id || `u-${i}`,
-        name:       u.email.split('@')[0] ?? u.email,
-        email:      u.email,
-        spendUsd:   0,
-        budgetUsd:  50,
-        calls:      0,
-        lastActive: u.created_at,
-        status:     'ok' as TeamMemberStatus,
-        models:     [],
-      }));
-    }
-
-    const teamSpendUsd  = members.reduce((s, m) => s + m.spendUsd, 0);
-    const teamBudgetUsd = members.reduce((s, m) => s + m.budgetUsd, 0);
-    const dailySpendUsd = parseFloat(dailyRes.rows[0]?.total || "0");
-
-    // Aggregate model usage across team
-    const agg = new Map<string, { label: string; tier: ModelTier; spendUsd: number }>();
-    for (const m of members) {
-      for (const mm of m.models) {
-        const e = agg.get(mm.model) ?? { label: mm.label, tier: mm.tier, spendUsd: 0 };
-        e.spendUsd += mm.spendUsd;
-        agg.set(mm.model, e);
-      }
-    }
-    const modelUsage = [...agg.entries()]
-      .map(([model, e]) => ({
-        model,
-        label:    e.label,
-        tier:     e.tier,
-        spendUsd: e.spendUsd,
-        sharePct: teamSpendUsd > 0 ? (e.spendUsd / teamSpendUsd) * 100 : 0,
-      }))
-      .sort((a, b) => b.spendUsd - a.spendUsd);
-
-    return NextResponse.json({
-      managerName:        session.email ? session.email.split('@')[0] : 'Admin',
-      teamName:           'All Teams',
-      period:             new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-      members,
-      teamSpendUsd,
-      teamBudgetUsd,
-      teamBudgetUsedPct:  teamBudgetUsd > 0 ? (teamSpendUsd / teamBudgetUsd) * 100 : 0,
-      dailySpendUsd,
-      modelUsage,
-      alerts:             [],
-      budgetWarnPct:      90,
-      _source:            'postgres',
-    });
-  } catch (err: any) {
-    console.error('[/api/team] DB error:', err.message);
+    const teamSpendUsd = Number(total.spend);
+    const result: TeamView = {
+      period: new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+      members: page.members.map(row => ({
+        id: row.id, name: row.name, email: row.email, role: row.role,
+        spendUsd: Number(row.spend_usd), calls: Number(row.calls), tokens: Number(row.tokens),
+        lastActive: row.last_active, models: byActor.get(row.identity) ?? [],
+      })),
+      totalMembers: page.total,
+      registeredMembers: total.registered,
+      offset, limit,
+      teamSpendUsd, dailySpendUsd: Number(total.daily), teamTokens: Number(total.tokens), teamCalls: Number(total.calls),
+      modelUsage: models.rows.map(row => ({
+        model: row.model, label: MODEL_LABELS[row.model] ?? row.model, tier: inferTier(row.model),
+        spendUsd: Number(row.spend_usd), sharePct: teamSpendUsd > 0 ? Number(row.spend_usd) / teamSpendUsd * 100 : 0,
+      })),
+    };
+    return NextResponse.json(result);
+  } catch (error) {
+    console.error('[/api/team] DB error:', error instanceof Error ? error.message : String(error));
     return dbUnavailable();
   }
 }

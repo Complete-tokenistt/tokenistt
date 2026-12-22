@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { GET as getKey } from '../app/api/providers/virtual-key/route';
 import { GET as listProjects, POST as createProject } from '../app/api/projects/route';
 import { GET as listTeams } from '../app/api/teams/route';
+import { GET as teamUsage } from '../app/api/team/route';
 import { GET as listPolicies, PUT as updatePolicy, DELETE as deletePolicy } from '../app/api/policies/route';
 import { signJwt } from '../lib/auth';
 import { getPool } from '../lib/db';
@@ -49,6 +50,31 @@ test('dashboard records and aggregates stay inside the authenticated organizatio
     assert.equal((await alphaResponse.json()).key.prefix, 'alpha');
     assert.equal((await (await getKey(request(beta))).json()).key.prefix, 'beta');
     assert.equal((await (await getKey(request(empty))).json()).key, null);
+  });
+
+  await t.test('member usage includes inactive employees, searchable pages, and complete organization totals', async () => {
+    await pool.query(`INSERT INTO users (organization_id, email, display_name, role)
+      SELECT $1, 'employee-' || n || '@example.test', 'Employee ' || n, 'developer' FROM generate_series(1, 75) n`, [alpha]);
+    await pool.query(`INSERT INTO transactions (organization_id, actor, provider, model, endpoint, cost_center, cost_usd, prompt_tokens, completion_tokens, total_tokens, status)
+      SELECT $1, 'employee-' || n || '@example.test', 'openai', 'gpt-4o-mini', '/v1/chat/completions', 'default', 1, 10, 5, 15, 'success'
+      FROM generate_series(1, 60) n`, [alpha]);
+    await pool.query(`INSERT INTO transactions (organization_id, actor, provider, model, endpoint, cost_center, cost_usd, prompt_tokens, completion_tokens, total_tokens, status)
+      VALUES ($1,'foreign@example.test','openai','gpt-4o-mini','/v1/chat/completions','default',999,999,1,1000,'success')`, [beta]);
+    const response = await teamUsage(request(alpha, 'GET', undefined, '?limit=50'));
+    assert.equal(response.status, 200);
+    const first = await response.json();
+    assert.equal(first.totalMembers, 75);
+    assert.equal(first.registeredMembers, 75);
+    assert.equal(first.members.length, 50);
+    assert.equal(first.teamSpendUsd, 60);
+    assert.equal(first.teamTokens, 900);
+    const second = await (await teamUsage(request(alpha, 'GET', undefined, '?limit=50&offset=50'))).json();
+    assert.equal(second.members.length, 25);
+    assert.equal(second.members.filter((member: { calls: number }) => member.calls === 0).length, 15);
+    const found = await (await teamUsage(request(alpha, 'GET', undefined, '?search=employee-75%40example.test'))).json();
+    assert.equal(found.totalMembers, 1);
+    assert.equal(found.members[0].tokens, 0);
+    assert.equal(found.teamSpendUsd, 60);
   });
 
   await t.test('project creation and reporting scope linked records to the caller', async () => {
