@@ -33,25 +33,24 @@ You need **Docker** and **Node 20+** (Node is only used for the one-line setup s
 ```bash
 git clone https://github.com/Complete-tokenistt/tokenistt.git && cd tokenistt
 node scripts/setup.mjs                    # writes .env with freshly generated secrets
-docker compose up --build -d              # postgres, redis, migrations, gateway, dashboard
+docker compose up --build -d --wait       # postgres, redis, migrations, gateway, dashboard
 docker compose --profile demo up seed     # optional: load clearly-labelled synthetic sample data
 ```
 
 | | URL | |
 |---|---|---|
-| 📊 **Dashboard** | http://localhost:3001 | opens straight in — **no login** by default |
+| 📊 **Dashboard** | http://localhost:3001 | set up the owner account on first visit |
 | 🔌 **Gateway** (OpenAI-compatible) | http://localhost:3000/v1 | point your tools here |
 | 📘 **API docs** | http://localhost:3000/v1/openapi.json | OpenAPI 3.1 |
 
-Open the dashboard → **Get started**: it creates an API key, sends a real request and shows you the cost. The offline
+Open the dashboard, choose **Sign in**, and use `ADMIN_SECRET` from your generated `.env` as the one-time setup token.
+Then open **Get started** to create an API key, send a request, and see its cost. The offline
 `mock:` provider is on by default, so everything works **without any provider keys**. Add `OPENAI_API_KEY` /
 `ANTHROPIC_API_KEY` to `.env` (or store per-organization keys in **Providers & Keys**) to send real traffic.
 
-> **About "no login".** `AUTH_MODE=open` (the default) makes everyone who can reach the dashboard the owner of a local
-> workspace. That is right for trying it on your machine. Set `AUTH_MODE=jwt` to require sign-in, and put your own
-> auth/HTTPS proxy in front before exposing it beyond localhost.
-
-Ports are configurable with `GATEWAY_PORT`, `DASHBOARD_PORT`, `POSTGRES_PORT`, `REDIS_PORT` if something local already uses them.
+The default `AUTH_MODE=jwt` requires a sign-in. `AUTH_MODE=open` gives every visitor owner access and is intended for local trials.
+Set `GATEWAY_PORT` and `DASHBOARD_PORT` if the default ports are occupied. Postgres and Redis stay inside the Compose
+network. See the [deployment guide](docs/DEPLOYMENT.md) for the TLS profile, project isolation, backups, upgrades, retention and rollback.
 
 **Next:** the **[User guide](docs/GUIDE.md)** walks through real traffic, budgets, policies and approvals, routing, provider keys,
 attribution, MCP, hardening for non-local use, and troubleshooting.
@@ -297,7 +296,7 @@ logging never blocks the request path · provider differences live in adapters.
 
 | Variable | Needed | Purpose |
 |---|---|---|
-| `AUTH_MODE` | – | `open` (default, no login) or `jwt` (sign-in required) |
+| `AUTH_MODE` | – | `jwt` (default, sign-in required) or `open` (no login, throwaway local installs only) |
 | `DATABASE_URL` | yes | Postgres |
 | `REDIS_URL` | recommended | Shared rate limits and atomic budget reservation. `REDIS_REQUIRED=true` refuses to start without it |
 | `ADMIN_SECRET` · `MASTER_KEY` · `ENCRYPTION_KEY` · `JWT_SECRET` | yes | Generated for you by `node scripts/setup.mjs` |

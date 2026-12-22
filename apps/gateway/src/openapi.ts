@@ -26,10 +26,12 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/v1/providers', tag: 'Inference', auth: 'none', summary: 'Configured providers.' },
   { method: 'get', path: '/v1/logs', tag: 'Inference', auth: 'virtualKey', summary: 'Request history for the calling virtual key (cursor-paginated).', query: ['limit', 'before', 'status'] },
   { method: 'get', path: '/v1/usage/me', tag: 'Inference', auth: 'virtualKey', summary: 'Spend today and this month, top models and budget headroom for the calling key.' },
+  { method: 'get', path: '/v1/model-connections', tag: 'Inference', auth: 'virtualKey', summary: 'Discover connected providers and installed Ollama models for the calling virtual key.' },
   { method: 'post', path: '/v1/ingest/events', tag: 'Inference', auth: 'virtualKey', summary: 'Record usage events for calls made outside the proxy (SDK / CLI queue). Up to 500 per batch, idempotent on event_id, cost computed server-side from the versioned catalog; no prompt content accepted.', body: '{ schema_version: 1, source?: "sdk"|"cli", events: [{ event_id, occurred_at, provider, model, input_tokens, output_tokens, cached_tokens?, cache_creation_tokens?, latency_ms?, status?, error_code?, streamed?, attribution?: { user, customer, lead, session, feature, environment, project, team, repo, ticket } }] }' },
 
   // ── Platform ───────────────────────────────────────────────────────────────
   { method: 'get', path: '/health', tag: 'Platform', auth: 'none', summary: 'Liveness + database status.' },
+  { method: 'get', path: '/ready', tag: 'Platform', auth: 'none', summary: 'Readiness. Returns 503 when configured Postgres or required Redis is unavailable.' },
   { method: 'get', path: '/metrics', tag: 'Platform', auth: 'none', summary: 'Prometheus metrics (METRICS_TOKEN bearer, or private network in production).' },
   { method: 'get', path: '/v1/openapi.json', tag: 'Platform', auth: 'none', summary: 'This document.' },
   { method: 'post', path: '/v1/webhooks/connectors/{id}', tag: 'Connectors', auth: 'signature', summary: 'Inbound connector webhook; authenticated by HMAC signature (or GitLab token).' },

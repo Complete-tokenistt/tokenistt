@@ -11,7 +11,7 @@
     "scan": "tsc -p tsconfig.json && node dist/cli.js"
   },
   "dependencies": {
-    "bullmq": "^5.81.5",
+    "bullmq": "^5.81.6",
     "dotenv": "^16.4.5",
     "ioredis": "^5.4.1"
   },
