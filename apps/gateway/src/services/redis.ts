@@ -12,15 +12,17 @@ export function getRedisClient(): Redis | null {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
         retryStrategy: (times) => {
-          if (times > 3) {
+          // A required Redis service may restart after the gateway has started. Keep reconnecting
+          // so the readiness probe can recover without an operator restarting the gateway.
+          if (times > 3 && process.env.REDIS_REQUIRED !== 'true') {
             console.warn('[Redis] Connection failed. Falling back to direct database.');
             return null; // Stop retrying
           }
-          return Math.min(times * 100, 1000);
+          return Math.min(times * 100, 5000);
         }
       });
       
-      redisClient.on('connect', () => {
+      redisClient.on('ready', () => {
         isConnected = true;
         console.log('[Redis] Connected successfully.');
       });
