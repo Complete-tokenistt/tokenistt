@@ -79,6 +79,7 @@ if (existsSync('.env')) config();
 validateSecrets();
 
 const app = express();
+let startupComplete = false;
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors(corsOptions()));
@@ -227,7 +228,7 @@ app.get('/health', async (_req: Request, res: Response) => {
 app.get('/ready', async (_req: Request, res: Response) => {
   const database = process.env.DATABASE_URL ? await checkDbConnection() : null;
   const redis = process.env.REDIS_REQUIRED === 'true' ? getRedisClient()?.status === 'ready' : null;
-  const ready = database !== false && redis !== false;
+  const ready = startupComplete && database !== false && redis !== false;
   res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', database, redis });
 });
 
@@ -726,7 +727,11 @@ const server = app.listen(PORT, async () => {
   }
 
   if (process.env.DATABASE_URL) {
-    if (await checkDbConnection()) await migratePolicies();
+    if (!(await checkDbConnection())) {
+      console.error('[FATAL] Configured Postgres is unreachable during startup.');
+      process.exit(1);
+    }
+    await migratePolicies();
     await loadPricingFromDb();
     await ensurePartitionsAhead(3);
     startPartitionMaintenanceScheduler();
@@ -740,6 +745,7 @@ const server = app.listen(PORT, async () => {
       '           Set DATABASE_URL to enable auth + transaction logging.'
     );
   }
+  startupComplete = true;
 });
 
 // ---------------------------------------------------------------------------
@@ -747,6 +753,7 @@ const server = app.listen(PORT, async () => {
 // ---------------------------------------------------------------------------
 
 async function shutdown(signal: string) {
+  startupComplete = false;
   console.log(`\n${signal} received — shutting down gracefully...`);
   server.close(async () => {
     stopPartitionMaintenanceScheduler();
