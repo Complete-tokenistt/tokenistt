@@ -8,9 +8,10 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf-8');
 describe('ops hardening — structure', () => {
   const server = read('src/server.ts');
 
-  it('/health reports 503 when a configured database is unreachable', () => {
-    assert.match(server, /res\.status\(healthy \? 200 : 503\)/);
-    assert.match(server, /const healthy = dbConnected !== false/);
+  it('/health stays live and reports a degraded database instead of failing', () => {
+    const health = server.slice(server.indexOf("app.get('/health'"), server.indexOf("app.get('/ready'"));
+    assert.match(health, /dbConnected === false \? 'degraded' : 'healthy'/);
+    assert.doesNotMatch(health, /503/);
   });
 
   it('/ready exists, registered once, and checks Redis when REDIS_REQUIRED=true', () => {
@@ -27,10 +28,10 @@ describe('ops hardening — structure', () => {
     assert.match(server, /server\.closeIdleConnections\(\)/);
   });
 
-  it('Redis client never stops retrying', () => {
+  it('Redis client keeps retrying when Redis is required', () => {
     const redis = read('src/services/redis.ts');
-    const strategy = redis.slice(redis.indexOf('retryStrategy'), redis.indexOf('retryStrategy') + 400);
-    assert.doesNotMatch(strategy, /return null/);
+    const strategy = redis.slice(redis.indexOf('retryStrategy'), redis.indexOf('retryStrategy') + 600);
+    assert.match(strategy, /REDIS_REQUIRED !== 'true'/);
   });
 });
 

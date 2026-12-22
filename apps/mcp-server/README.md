@@ -57,7 +57,10 @@ Verify it against your stack: `npm run smoke --workspace=apps/mcp-server`.
 ## Remote (SSE) transport
 
 ```bash
+export MCP_SSE_TOKEN=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")
 MCP_TRANSPORT=sse PORT=3002 node dist/index.js
 ```
 
-Clients connect to `http://<host>:3002/sse`. There is no authentication on this endpoint — keep it on a private network.
+Clients connect to `http://127.0.0.1:3002/sse` and send `Authorization: Bearer $MCP_SSE_TOKEN` on the
+stream and message requests. The server acts with its configured dashboard and gateway credentials.
+For remote use, set `MCP_SSE_HOST` to a private bind address and use a TLS proxy.

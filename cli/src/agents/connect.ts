@@ -16,6 +16,11 @@ export function hookCommand(agent: string, execPath = process.execPath, bin = BI
   return `"${execPath}" "${bin}" hook ${agent}`;
 }
 
+/** The command an agent's status line runs: same absolute-path rule as the hook. */
+export function statusLineCommand(execPath = process.execPath, bin = BIN): string {
+  return `"${execPath}" "${bin}" statusline`;
+}
+
 /** Antigravity's file is keyed by a name you choose, rather than by event. */
 const ANTIGRAVITY_KEY = 'tokenistt';
 /** Codex caps SessionEnd hooks at 3 seconds. */
@@ -123,7 +128,7 @@ export function isConnected(adapter: AgentAdapter, target: HookTarget): boolean 
  * Writes atomically, after a backup, and returns the backup's path if there was anything to back up. A backup beside
  * a file inside the repository could be committed by accident, so `backupDir` lets it go somewhere ignored.
  */
-export function applyPlan(target: HookTarget, after: string, now: Date = new Date(), backupDir?: string): string | undefined {
+export function applyPlan(target: Pick<HookTarget, 'file'>, after: string, now: Date = new Date(), backupDir?: string): string | undefined {
   mkdirSync(dirname(target.file), { recursive: true });
   let backup: string | undefined;
   if (existsSync(target.file)) {

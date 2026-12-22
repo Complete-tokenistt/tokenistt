@@ -104,7 +104,10 @@ export function sessionStartOutput(agent: string, input: Record<string, unknown>
   const root = cwd ? findProjectRoot(cwd) : undefined;
   if (!root) return undefined;
   const file = contextFile(root, adapter.id as AgentId);
-  return existsSync(file) ? hookOutput(adapter.id as AgentId, readFileSync(file, 'utf8')) : undefined;
+  const nanoFile = join(root, '.tokenistt', 'nano', 'session-context.md');
+  const files = adapter.id === 'codex' || adapter.id === 'claude-code' ? [nanoFile, file] : [file];
+  const context = files.filter((path) => existsSync(path)).map((path) => readFileSync(path, 'utf8')).join('\n\n');
+  return context ? hookOutput(adapter.id as AgentId, context) : undefined;
 }
 
 export async function runHook(argv: string[]): Promise<void> {

@@ -3,7 +3,6 @@ import { timingSafeEqual } from 'node:crypto';
 import { getPool } from '../db/pool.js';
 import { encryptApiKey } from '../services/vault.js';
 import { generateVirtualKey } from '../services/keyManager.js';
-import { invalidateCachedVirtualKey } from '../services/redis.js';
 
 export const providersRouter = Router();
 
@@ -282,8 +281,6 @@ providersRouter.post('/connect', requireAdminAuth, async (req: Request, res: Res
          WHERE organization_id = $2 AND status = 'active'`,
         [JSON.stringify(encryptedKey), orgId]
       );
-
-      await invalidateCachedVirtualKey(keyInfo.rawToken).catch(() => {});
 
       res.json({
         success: true,
