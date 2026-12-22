@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { render } from 'ink-testing-library';
 import { App, changes } from '../src/tui/App.js';
@@ -46,10 +46,27 @@ describe('terminal application', () => {
   });
   it('switches screens with Tab and Shift+Tab, wrapping round', async () => {
     const { lastFrame, stdin, unmount } = render(<App data={data()} motion={false} />);
-    const expected = [/from docs only/, /Use Postgres/, /Largest areas/, /Nano is not built yet/, /Gateway spend/];
+    const expected = [/from docs only/, /Use Postgres/, /Largest areas/, /Nano startup is disabled/, /Gateway spend/];
     for (const re of expected) { stdin.write(KEY.tab); await until(lastFrame, re); }
     stdin.write(KEY.tab); await until(lastFrame, /Activity/);
     stdin.write(KEY.shiftTab); await until(lastFrame, /Gateway spend/);
+    unmount();
+  });
+  it('shows the local Nano runtime, context window and cache', () => {
+    const nano: DashboardData['nano'] = {
+      model: 'tokenistt-nano-v1',
+      loaded: true, configured: ['codex', 'claude-code'], issues: [],
+      runtime: { state: 'loaded', context: 131072, expiresAt: null },
+      cache: { entries: 4, updatedAt: null },
+    };
+    const { lastFrame, unmount } = render(<App data={{ ...data(), nano }} motion={false} initialScreen="Nano" />);
+    const frame = lastFrame() ?? '';
+    assert.match(frame, /Loaded in Ollama/);
+    assert.match(frame, /131,072 tokens/);
+    assert.match(frame, /Codex, Claude Code/);
+    assert.match(frame, /Cache entries\s+4/);
+    assert.deepEqual(parse('/nano review auth changes'), { kind: 'cli', args: ['nano', 'review auth changes'] });
+    assert.deepEqual(parse('/nano install --json'), { kind: 'cli', args: ['nano', 'install', '--json'] });
     unmount();
   });
   it('runs slash commands typed at the prompt, and explains unknown ones', async () => {
@@ -333,18 +350,19 @@ describe('bare tokenistt (end to end, not a terminal)', () => {
     cleanups.push(t.cleanup);
     writeFileSync(join(t.dir, 'b.ts'), 'y');
     runCli(t.dir, ['init']);
-    const r = runCli(t.dir, []);
+    const r = runCli(t.dir, [], { env: { TOKENISTT_NO_NANO: '1' } });
     assert.equal(r.code, 0, r.err);
     assert.match(r.out, /Graph:\s+not built/);
     assert.doesNotMatch(r.out + r.err, /\x1b/);
-    assert.equal(JSON.parse(runCli(t.dir, ['--json']).out).project.name.length > 0, true);
+    assert.equal(JSON.parse(runCli(t.dir, ['--json'], { env: { TOKENISTT_NO_NANO: '1' } }).out).project.name.length > 0, true);
   });
   it('shows help outside a project', () => {
     const t = gitRepo({ 'a.ts': 'x' });
     cleanups.push(t.cleanup);
-    const r = runCli(t.dir, []);
+    const r = runCli(t.dir, [], { env: { TOKENISTT_NO_NANO: '0' } });
     assert.equal(r.code, 0, r.err);
     assert.match(r.out, /Usage: tokenistt/);
     assert.match(r.out, /tokenistt init/);
+    assert.equal(existsSync(join(t.dir, '.tokenistt')), false);
   });
 });
