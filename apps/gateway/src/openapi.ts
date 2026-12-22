@@ -34,7 +34,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: '/v1/journey/topic', tag: 'Journey', auth: 'virtualKey', summary: 'Set the latest conversation topic.', body: '{ session_id: string, topic: "pricing"|"features"|"integrations"|"support"|"off_topic"|"other" }' },
   ...(['summary', 'people', 'people/{id}', 'topics'] as const).map(report => ({
     method: 'get' as const, path: '/v1/admin/journey/' + report, tag: 'Journey', auth: ADMIN,
-    permission: 'spend:read', summary: 'Read customer journey ' + report,
+    permission: 'spend:read_all', summary: 'Read customer journey ' + report,
     query: ['since', 'until', 'live_only', ...(report.startsWith('people') ? ['limit', 'offset'] : [])],
   })),
 
@@ -50,7 +50,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/v1/admin/repositories/{id}/memories', tag: 'Developer intelligence', auth: ADMIN, permission: 'spend:read', summary: 'Current project memory for a repository, with the source of each entry.', query: ['category'] },
   { method: 'get', path: '/v1/admin/agent-sessions', tag: 'Developer intelligence', auth: ADMIN, permission: 'spend:read', summary: 'Coding agent sessions. Null tokens or cost mean unknown, not zero. Costs are estimates and do not count toward budgets.', query: ['agent', 'repository', 'limit'] },
   { method: 'get', path: '/v1/admin/whoami', tag: 'Platform', auth: ADMIN, permission: 'spend:read', summary: 'The authenticated principal (actor, role) and the organization it operates on.' },
-  { method: 'get', path: '/v1/admin/usage/summary', tag: 'Analytics', auth: ADMIN, permission: 'spend:read', summary: 'Requests, tokens, cached tokens, cost, errors and latency percentiles over a period, optionally grouped (provider, model, user, customer, endpoint, project, feature, environment, lead, session, visitor, day).', query: ['group_by', 'since', 'until', 'provider', 'model', 'project', 'user', 'limit'] },
+  { method: 'get', path: '/v1/admin/usage/summary', tag: 'Analytics', auth: ADMIN, permission: 'spend:read', summary: 'Scoped like /v1/admin/requests. Requests, tokens, cached tokens, cost, errors and latency percentiles over a period, optionally grouped (provider, model, user, customer, endpoint, project, feature, environment, lead, session, visitor, day).', query: ['group_by', 'since', 'until', 'provider', 'model', 'project', 'user', 'limit'] },
   { method: 'get', path: '/v1/admin/budgets', tag: 'Budgets', auth: ADMIN, permission: 'spend:read', summary: 'List budgets.' },
   { method: 'post', path: '/v1/admin/budgets', tag: 'Budgets', auth: ADMIN, permission: 'budget:write', summary: 'Create a budget for an organization, team, project or virtual key.', body: '{ scope_type, scope_id, cap_usd, period?, warn_threshold_pct?, critical_threshold_pct?, enforcement_mode? }' },
   { method: 'patch', path: '/v1/admin/budgets/{id}', tag: 'Budgets', auth: ADMIN, permission: 'budget:write', summary: 'Update a budget.' },
@@ -69,7 +69,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: '/v1/admin/routing-rules/simulate', tag: 'Routing', auth: ADMIN, permission: 'spend:read', summary: 'Dry-run the rule engine against a hypothetical request; nothing is sent to a provider.', body: '{ model, prompt?, max_tokens?, cost_center?, team_id?, project_id? }' },
   { method: 'get', path: '/v1/admin/models', tag: 'Routing', auth: ADMIN, permission: 'spend:read', summary: 'Price catalog joined with observed (for your organization) cost, latency and error rate over the last 30 days.' },
 
-  { method: 'get', path: '/v1/admin/keys', tag: 'Keys', auth: ADMIN, permission: 'spend:read', summary: 'List virtual API keys (prefix only; the secret is never retrievable).' },
+  { method: 'get', path: '/v1/admin/keys', tag: 'Keys', auth: ADMIN, permission: 'spend:read', summary: 'List virtual API keys (prefix only; the secret is never retrievable). Without spend:read_all, only keys the caller owns or created.' },
   { method: 'delete', path: '/v1/admin/keys/{id}', tag: 'Keys', auth: ADMIN, permission: 'keys:write', summary: 'Revoke a virtual API key. Its history is kept.' },
   { method: 'get', path: '/v1/admin/alerts', tag: 'Alerts', auth: ADMIN, permission: 'spend:read', summary: 'Recent budget alerts.', query: ['limit'] },
   { method: 'get', path: '/v1/admin/audit', tag: 'Audit', auth: ADMIN, permission: 'audit:read', summary: 'Append-only audit trail: admin actions and automated policy/budget/routing decisions.', query: ['kind', 'limit'] },
@@ -104,9 +104,9 @@ export const ROUTES: RouteDoc[] = [
   { method: 'post', path: '/v1/admin/connectors/{id}/test', tag: 'Connectors', auth: ADMIN, permission: 'connectors:write', summary: 'Re-verify stored credentials.' },
   { method: 'post', path: '/v1/admin/connectors/{id}/sync', tag: 'Connectors', auth: ADMIN, permission: 'connectors:write', summary: 'Run a sync now.' },
   { method: 'delete', path: '/v1/admin/connectors/{id}', tag: 'Connectors', auth: ADMIN, permission: 'connectors:write', summary: 'Delete a connector and its entities.' },
-  { method: 'get', path: '/v1/admin/attribution', tag: 'Connectors', auth: ADMIN, permission: 'spend:read', summary: 'Cost per attribution dimension (repo, ticket, sprint, feature, customer, employee).', query: ['dimension'] },
+  { method: 'get', path: '/v1/admin/attribution', tag: 'Connectors', auth: ADMIN, permission: 'spend:read_all', summary: 'Cost per attribution dimension (repo, ticket, sprint, feature, customer, employee).', query: ['dimension'] },
 
-  { method: 'get', path: '/v1/admin/requests', tag: 'Usage', auth: ADMIN, permission: 'spend:read', summary: 'Request history for the organization (cursor-paginated).', query: ['limit', 'before', 'status', 'actor', 'since'] },
+  { method: 'get', path: '/v1/admin/requests', tag: 'Usage', auth: ADMIN, permission: 'spend:read', summary: 'Request history (cursor-paginated): the whole organization with spend:read_all, otherwise only requests made with keys the caller owns or created.', query: ['limit', 'before', 'status', 'actor', 'since'] },
   { method: 'get', path: '/v1/admin/reports/export', tag: 'Usage', auth: ADMIN, permission: 'reports:export', summary: 'Monthly spend per cost center / provider / model as CSV.', query: ['month'] },
 ];
 

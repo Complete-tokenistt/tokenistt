@@ -85,7 +85,7 @@ Migrations are numbered SQL files in `packages/db/drizzle/` (`0000_init` … `00
 
 ## Management API and RBAC
 
-`/v1/admin/*` accepts either `X-Admin-Secret` (operator; pass `organization_id`) or a dashboard session JWT (locked to the user's organization, limited by role). Roles: `owner`, `admin`, `finance`, `developer`, `viewer`; each route declares the permission it needs (`spend:read`, `budget:write`, `policies:write`, `routing:write`, `keys:write`, `approvals:decide`, `audit:read`, `connectors:write`). Every mutation is written to `audit_log`. A test walks the Express router and fails if a route is missing from the OpenAPI table, so `/v1/openapi.json` cannot drift.
+`/v1/admin/*` accepts either `X-Admin-Secret` (operator; pass `organization_id`) or a dashboard session JWT (locked to the user's organization, limited by role). Roles: `owner`, `admin`, `finance`, `developer`, `viewer`; each route declares the permission it needs (`spend:read`, `spend:read_all`, `budget:write`, `policies:write`, `routing:write`, `keys:write`, `approvals:decide`, `audit:read`, `connectors:write`). Spend reads are scoped by role: `owner`, `admin`, `finance` and `viewer` hold `spend:read_all` and see the whole organization; a `developer` sees only usage, requests and keys booked to virtual keys they own or created, and organization-wide reports (attribution, customer journey) return 403. Every mutation is written to `audit_log`. A test walks the Express router and fails if a route is missing from the OpenAPI table, so `/v1/openapi.json` cannot drift.
 
 ## Connectors
 
