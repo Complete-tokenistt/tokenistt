@@ -33,7 +33,7 @@
     "@types/node": "^20.19.43",
     "@types/pg": "^8.23.1",
     "@types/uuid": "^10.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.0"
   },
   "engines": {
