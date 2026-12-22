@@ -1,16 +1,13 @@
 /**
  * GET /api/shadow-ai
  *
- * Returns shadow AI events. Merges:
- *   1. Scans ingested from external OAuth card processing (shadow-ai-ingest.json).
- *   2. Transactions flagged with shadow_ai_flag = true in the Postgres database.
+ * Returns the signed-in organization's ledger entries flagged as shadow AI.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { getPool } from "@/lib/db";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
-import { loadIngestedShadowAi } from "@/lib/ingest";
 import type { ShadowAiEvent } from "@/lib/types";
 
 export async function GET(req: NextRequest) {

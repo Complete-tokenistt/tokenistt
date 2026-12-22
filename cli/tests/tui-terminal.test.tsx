@@ -59,13 +59,14 @@ async function waitFor(term: { screen(): string[]; flush(): Promise<void> }, re:
   }
 }
 
-async function boot(cols: number, rows: number, props: Partial<Parameters<typeof App>[0]> = {}): Promise<{ term: Emulator; stdin: In; stdout: Out; stop: () => void }> {
+async function boot(cols: number, rows: number, props: Partial<Parameters<typeof App>[0]> = {}): Promise<{ term: Emulator; stdin: In; stdout: Out; stop: () => void; waitUntilExit: () => Promise<unknown> }> {
   const t = new Terminal({ cols, rows, allowProposedApi: true, scrollback: 500, convertEol: true });
   const stdout = new Out(cols, rows, t);
   const stdin = new In();
   const app = render(<App data={data()} motion={false} {...props} />, { stdout: stdout as never, stdin: stdin as never, stderr: new Out(cols, rows, t) as never, exitOnCtrlC: false, patchConsole: false, maxFps: 60 });
   const term: Emulator = {
-    cols, rows,
+    get cols() { return t.cols; },
+    get rows() { return t.rows; },
     screen: () => Array.from({ length: t.rows }, (_v, y) => t.buffer.active.getLine(t.buffer.active.viewportY + y)?.translateToString(true) ?? ''),
     scrolled: () => t.buffer.active.baseY as number,
     flush: () => new Promise<void>((r) => t.write('', r)),
@@ -73,7 +74,7 @@ async function boot(cols: number, rows: number, props: Partial<Parameters<typeof
   };
   await waitFor(term, /Tokenistt/);
   await quiet(term);
-  return { term, stdin, stdout, stop: () => app.unmount() };
+  return { term, stdin, stdout, stop: () => app.unmount(), waitUntilExit: () => app.waitUntilExit() };
 }
 
 /** What a healthy screen looks like, whatever is on it. */
@@ -97,6 +98,67 @@ function assertHealthy(term: Emulator, where: string): void {
 }
 
 describe('the app in a terminal emulator', () => {
+  it('keeps the selected command visible when the palette scrolls and when the terminal shrinks', { timeout: 10_000 }, async () => {
+    const { term, stdin, stop, waitUntilExit } = await boot(60, 14);
+    try {
+      stdin.write('\x0b');
+      await waitFor(term, /\/home/);
+      stdin.write('\x1b[F');
+      await quiet(term);
+      assert.match(term.screen().join('\n'), /\/quit/);
+      term.resize(45, 12);
+      await quiet(term);
+      assert.match(term.screen().join('\n'), /\/quit/);
+      stdin.write('\x1b[H');
+      await quiet(term);
+      assert.match(term.screen().join('\n'), /\/home/);
+      assert.doesNotMatch(term.screen().join('\n'), /\/quit/);
+      assert.equal(term.scrolled(), 0);
+      stdin.write('\x1b[F'); stdin.write('\x1b[A'); stdin.write('\r');
+      await waitFor(term, /How to use this/, 4000);
+      assert.match(term.screen().join('\n'), /How to use this/);
+      stdin.write('\x0b');
+      await waitFor(term, /\/home/, 4000);
+      stdin.write('\x03');
+      await waitUntilExit();
+    } finally { stop(); }
+  });
+
+  it('keeps a short terminal in bounds and restores the app on resize', async () => {
+    const { term, stdin, stop } = await boot(32, 9);
+    try {
+      assert.match(term.screen().join('\n'), /Resize to 42x12/);
+      assert.equal(term.scrolled(), 0);
+      stdin.write('\x0b');
+      term.resize(60, 14);
+      await quiet(term);
+      assertHealthy(term, 'restored');
+      assert.match(term.screen().join('\n'), /Activity/);
+    } finally { stop(); }
+  });
+
+  it('lets a long memory scroll independently of its list', async () => {
+    const d = data();
+    const memories = Array.from({ length: 25 }, (_, i) => ({
+      ...d.memories[0]!, id: `entry-${i}`, content: `Entry ${i}\n${'A paragraph of context. '.repeat(45)}\nEnd of entry ${i}`,
+    }));
+    const { term, stdin, stop } = await boot(60, 14, { initialScreen: 'Memory', data: { ...d, memories } });
+    try {
+      stdin.write('\x1b[B'); stdin.write('\r');
+      await waitFor(term, /Memory entry/);
+      assert.match(term.screen().join('\n'), /Entry 1\b/);
+      stdin.write('\x1b[F');
+      await waitFor(term, /End of entry 1/);
+      assert.match(term.screen().join('\n'), /End of entry 1/);
+      stdin.write('\x1b');
+      await waitFor(term, /Enter details/);
+      stdin.write('\r');
+      await waitFor(term, /Memory entry/);
+      assert.match(term.screen().join('\n'), /Entry 1\b/);
+      assert.equal(term.scrolled(), 0);
+    } finally { stop(); }
+  });
+
   for (const [cols, rows] of [[80, 24], [120, 30], [60, 14], [100, 20]] as const) {
     it(`draws one clean frame at ${cols}x${rows} and keeps it clean while typing, running commands and scrolling`, async () => {
       let finish: (c: number | null) => void = () => undefined;

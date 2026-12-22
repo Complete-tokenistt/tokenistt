@@ -17,7 +17,6 @@ describe('Phase 3 — FinOps Intelligence & Budget Alerting', () => {
     allowedProviders: [],
     realApiKey: null,
     enforcementMode: 'hard_cap',
-    rawToken: 'tktt_live_test_123',
     rateLimitPerMinute: 100,
   };
 

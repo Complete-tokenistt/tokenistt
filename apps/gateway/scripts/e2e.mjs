@@ -92,12 +92,25 @@ async function main() {
   const bad = await chat('tktt_live_wrong_wrong_wrong', { model: 'mock:echo', messages: msg('x') });
   check('invalid key is rejected with 401', bad.status === 401, `status ${bad.status}`);
 
+  const modelConnections = await fetch(`${BASE}/v1/model-connections`, { headers: { authorization: `Bearer ${token}` } });
+  const connectionOptions = await modelConnections.json();
+  check('model connections show the mock model for a valid key', modelConnections.status === 200
+    && connectionOptions.options?.some(option => option.model === 'mock:echo' && option.source === 'mock'));
+  const modelConnectionsBad = await fetch(`${BASE}/v1/model-connections`, { headers: { authorization: 'Bearer tktt_live_wrong_wrong_wrong' } });
+  check('model connections require a valid key', modelConnectionsBad.status === 401);
+  check('model connections apply a rate limit before key lookup', !!modelConnectionsBad.headers.get('ratelimit'));
+
   const ok = await chat(token, { model: 'mock:echo', messages: msg('hello e2e') }, { 'x-tokenistt-feature': 'search', 'x-tokenistt-repo': 'acme/api' });
   check('chat completion succeeds through the pipeline', ok.status === 200 && ok.json?.choices?.[0]?.message?.content?.includes('hello e2e'), JSON.stringify(ok.json)?.slice(0, 200));
   check('cost headers present and > 0', Number(ok.headers.get('x-tokenistt-cost')) > 0, ok.headers.get('x-tokenistt-cost'));
   await sleep(500);
   const row = (await pool.query(`SELECT cost_usd::float AS c, provider, feature, repo FROM transactions WHERE organization_id = $1 ORDER BY id DESC LIMIT 1`, [orgId])).rows[0];
   check('transaction logged with cost + attribution', row && row.c > 0 && row.feature === 'search' && row.repo === 'acme/api', JSON.stringify(row));
+  const requestId = ok.headers.get('x-tokenistt-request-id');
+  const receipt = await admin('GET', `/requests?request_id=${encodeURIComponent(requestId)}`);
+  check('request history resolves a single matching receipt', !!requestId && receipt.status === 200 && receipt.json?.data?.length === 1 && receipt.json.data[0].request_id === requestId);
+  const missingReceipt = await admin('GET', `/requests?request_id=${randomUUID()}`);
+  check('request history returns no match for an unrelated receipt ID', missingReceipt.status === 200 && missingReceipt.json?.data?.length === 0);
 
   const logs = await (await fetch(`${BASE}/v1/logs?limit=5`, { headers: { authorization: `Bearer ${token}` } })).json();
   check('GET /v1/logs returns the key’s history', logs.data?.length >= 1 && logs.data[0].model === 'echo' || logs.data?.[0]?.model?.includes('echo'), JSON.stringify(logs).slice(0, 200));

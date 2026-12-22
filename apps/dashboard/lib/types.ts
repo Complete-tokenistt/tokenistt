@@ -116,10 +116,10 @@ export interface TeamMember {
   name: string;
   email: string;
   spendUsd: number; // month to date
-  budgetUsd: number; // allocated budget
+  role: string | null;
   calls: number;
-  lastActive: string; // ISO
-  status: TeamMemberStatus;
+  tokens: number;
+  lastActive: string | null;
   models: MemberModelUsage[]; // per-member model mix
 }
 
@@ -141,17 +141,17 @@ export interface TeamAlert {
 }
 
 export interface TeamView {
-  managerName: string;
-  teamName: string;
   period: string;
   members: TeamMember[];
+  totalMembers: number;
+  registeredMembers: number;
+  offset: number;
+  limit: number;
   teamSpendUsd: number;
-  teamBudgetUsd: number;
-  teamBudgetUsedPct: number;
-  dailySpendUsd: number; // today's spend (for the >$100/day rule)
+  dailySpendUsd: number;
+  teamTokens: number;
+  teamCalls: number;
   modelUsage: TeamModelAggregate[];
-  alerts: TeamAlert[];
-  budgetWarnPct: number; // e.g. 90 -> flag members >= 90%
 }
 
 export interface Policy {
