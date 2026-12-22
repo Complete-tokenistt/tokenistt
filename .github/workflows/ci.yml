@@ -131,5 +131,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: node scripts/smoke-compose.mjs

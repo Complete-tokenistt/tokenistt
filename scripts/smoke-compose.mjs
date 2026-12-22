@@ -108,10 +108,13 @@ try {
 
   // Database outage is visible, and recovery works
   compose('stop', 'postgres');
-  check('gateway /health is 503 with the database down', await waitFor(async () => (await http(`${g}/health`)).status === 503, 30000));
+  // The gateway fails open: liveness stays 200 and reports the database as degraded, readiness drops to 503.
+  check('gateway /ready is 503 with the database down', await waitFor(async () => (await http(`${g}/ready`)).status === 503, 30000));
+  const degraded = await http(`${g}/health`);
+  check('gateway /health stays 200 and reports degraded', degraded.status === 200 && degraded.json?.status === 'degraded');
   check('dashboard /api/health is 503 with the database down', await waitFor(async () => (await http(`${d}/api/health`)).status === 503, 30000));
   compose('start', 'postgres');
-  check('gateway /health recovers', await waitFor(async () => (await http(`${g}/health`)).status === 200, 60000));
+  check('gateway /ready recovers', await waitFor(async () => (await http(`${g}/ready`)).status === 200, 60000));
 } catch (e) {
   console.error(String(e));
   failures++;
