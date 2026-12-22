@@ -60,6 +60,9 @@ export const MIGRATIONS: string[] = [
      destination TEXT NOT NULL, kind TEXT NOT NULL, record_key TEXT NOT NULL, revision TEXT NOT NULL,
      PRIMARY KEY (destination, kind, record_key)
    ) STRICT, WITHOUT ROWID;`,
+  `CREATE TABLE nano_context_cache (
+     key TEXT PRIMARY KEY, selection TEXT NOT NULL, created_at INTEGER NOT NULL
+   ) STRICT, WITHOUT ROWID;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
