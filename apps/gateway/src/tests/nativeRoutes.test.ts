@@ -114,6 +114,30 @@ describe('native passthrough routes (/v1/messages, /v1/embeddings)', () => {
     assert.equal(logged[0].metadata.streamed, true);
   });
 
+  it('/v1/messages books consumed usage once when the client disconnects mid-stream', async () => {
+    const { PassThrough } = await import('node:stream');
+    const upstream = new PassThrough();
+    mockUpstream(() => ({ status: 200, data: upstream }));
+    upstream.write('event: message_start\ndata: {"type":"message_start","message":{"model":"claude-3-5-sonnet-20241022","usage":{"input_tokens":1000,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}}\n\n');
+
+    const controller = new AbortController();
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST', signal: controller.signal,
+      headers: { 'content-type': 'application/json', 'x-api-key': 'k' },
+      body: JSON.stringify({ model: 'claude-3-5-sonnet-20241022', max_tokens: 5, stream: true, messages: [{ role: 'user', content: 'x' }] }),
+    });
+    const reader = res.body!.getReader();
+    await reader.read(); // the message_start event arrived
+    controller.abort();  // the client goes away; the upstream stream never ends on its own
+
+    for (let i = 0; i < 50 && logged.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0].promptTokens, 1000);
+    assert.equal(logged[0].status, 'success');
+    assert.equal(logged[0].metadata.client_disconnected, true);
+    assert.equal(upstream.destroyed, true);
+  });
+
   it('/v1/messages passes an upstream error through with its status and logs an error row', async () => {
     const err = { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } };
     mockUpstream(() => ({ status: 429, data: err }));

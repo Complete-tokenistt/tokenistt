@@ -27,6 +27,9 @@ import { logTransaction } from '../db/transactionLogger.js';
 
 export const nativeRouter = Router();
 
+/** Non-streaming upstream calls can run for minutes on long agent turns; cap them so a hung provider frees the slot. */
+const UPSTREAM_TIMEOUT_MS = Number(process.env.NATIVE_UPSTREAM_TIMEOUT_MS) || 10 * 60_000;
+
 type Flavor = 'anthropic' | 'openai';
 
 function sendError(res: Response, flavor: Flavor, status: number, type: string, message: string, code?: string): void {
@@ -183,7 +186,7 @@ nativeRouter.post('/messages', async (req: Request, res: Response, next: NextFun
     };
 
     if (!wantsStream) {
-      const upstream = await axios.post(`${baseUrl}/v1/messages`, upstreamBody, { headers, validateStatus: () => true });
+      const upstream = await axios.post(`${baseUrl}/v1/messages`, upstreamBody, { headers, timeout: UPSTREAM_TIMEOUT_MS, validateStatus: () => true });
       if (upstream.status >= 400) {
         await record({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, 'error', { upstream_status: upstream.status }, `UPSTREAM_${upstream.status}`);
         res.status(upstream.status).json(upstream.data);
@@ -248,22 +251,25 @@ nativeRouter.post('/messages', async (req: Request, res: Response, next: NextFun
     };
 
     await new Promise<void>((resolve) => {
+      // Book the request exactly once, however the stream ends. A stream destroyed because the client went
+      // away emits 'close' without 'end', and that usage was still consumed upstream.
+      let finished = false;
+      const finish = async (status: 'success' | 'error', extra: Record<string, unknown>, errorCode?: string) => {
+        if (finished) return;
+        finished = true;
+        if (!res.writableEnded) res.end();
+        await record(usage, status, { model_used: modelUsed, streamed: true, usage_reported: sawUsage, ...extra }, errorCode).catch(() => {});
+        resolve();
+      };
       upstream.data.on('data', (chunk: Buffer) => {
         res.write(chunk);
         absorb(chunk.toString('utf-8'));
       });
-      upstream.data.on('end', async () => {
-        res.end();
-        await record(usage, 'success', { model_used: modelUsed, streamed: true, usage_reported: sawUsage });
-        resolve();
-      });
-      upstream.data.on('error', async (err: Error) => {
-        res.end();
-        await record(usage, 'error', { error: err.message, streamed: true }, 'STREAM_ERROR');
-        resolve();
-      });
-      // Client went away: stop reading, but still book what was consumed.
-      res.on('close', () => { if (!res.writableEnded) upstream.data.destroy(); });
+      upstream.data.on('end', () => { void finish('success', {}); });
+      upstream.data.on('error', (err: Error) => { void finish('error', { error: err.message }, 'STREAM_ERROR'); });
+      upstream.data.on('close', () => { void finish(sawUsage ? 'success' : 'error', { client_disconnected: true }, sawUsage ? undefined : 'CLIENT_DISCONNECTED'); });
+      // Client went away: stop reading upstream; 'close' then books what was consumed.
+      res.on('close', () => { if (!finished) upstream.data.destroy(); });
     });
   } catch (err) {
     if (res.headersSent) { res.end(); return; }
@@ -312,7 +318,7 @@ nativeRouter.post('/embeddings', async (req: Request, res: Response, next: NextF
 
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     if (apiKey) headers.authorization = `Bearer ${apiKey}`;
-    const upstream = await axios.post(`${baseUrl}/embeddings`, { ...body, model: upstreamModel }, { headers, validateStatus: () => true });
+    const upstream = await axios.post(`${baseUrl}/embeddings`, { ...body, model: upstreamModel }, { headers, timeout: UPSTREAM_TIMEOUT_MS, validateStatus: () => true });
 
     const log = async (promptTokens: number, status: 'success' | 'error', errorCode?: string, extra: Record<string, unknown> = {}) => {
       const pricing = await resolvePricingTierDynamic(provider, upstreamModel).catch(() => null);
