@@ -82,6 +82,21 @@ Settings → Models → override the OpenAI base URL with your Tokenistt URL and
 requests from its own servers, so `localhost` is **not reachable** — expose the gateway on an HTTPS URL first
 (a tunnel such as `cloudflared`/`ngrok` for trying it out, a real deployment for teams).
 
+### Claude Code and the Anthropic SDKs
+
+The gateway also serves the Anthropic-native Messages API at `/v1/messages`, so Claude Code and the Anthropic
+SDKs work unchanged and every request is metered against the key's employee, team and budgets:
+
+```sh
+export ANTHROPIC_BASE_URL=http://localhost:3000     # the gateway origin, without /v1
+export ANTHROPIC_API_KEY=tktt_live_…                # your Tokenistt key, not a provider key
+claude
+```
+
+The gateway calls Anthropic with the organization's stored Anthropic key (Settings → Providers) or
+`ANTHROPIC_API_KEY` on the gateway. Requests are forwarded as sent, including streaming and `anthropic-beta`
+headers. Routing rules, response caching and prompt compression apply to `/v1/chat/completions` only.
+
 ### Any other OpenAI-compatible client
 
 Same two settings. If it asks for a provider type, pick "OpenAI" / "OpenAI-compatible".
