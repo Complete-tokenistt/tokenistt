@@ -13,7 +13,6 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: tokenistt-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: tokenistt
@@ -29,7 +28,6 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: tokenistt-redis
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required — run node scripts/setup.mjs or set a strong value in .env}
@@ -47,7 +45,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/migrate.Dockerfile
-    container_name: tokenistt-migrate
     environment:
       DATABASE_URL: postgres://tokenistt:${POSTGRES_PASSWORD}@postgres:5432/tokenistt
       AUTH_MODE: ${AUTH_MODE:-jwt}
@@ -62,7 +59,6 @@ services:
     build:
       context: .
       dockerfile: infra/docker/migrate.Dockerfile
-    container_name: tokenistt-seed
     command: ["node", "seed-demo.mjs"]
     environment:
       DATABASE_URL: postgres://tokenistt:${POSTGRES_PASSWORD}@postgres:5432/tokenistt
@@ -76,8 +72,8 @@ services:
     build:
       context: .
       dockerfile: infra/docker/gateway.Dockerfile
-    container_name: tokenistt-gateway
     restart: unless-stopped
+    stop_grace_period: 60s
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${GATEWAY_PORT:-3000}:3000"
     environment:
@@ -87,6 +83,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       # Redis holds shared rate-limit / budget-reservation state; refuse to run without it.
       REDIS_REQUIRED: "true"
+      DB_POOL_MAX: ${GATEWAY_DB_POOL_MAX:-10}
       DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-openai}
       # ── Required production secrets (must be set in .env or CI/CD secrets) ──
       # ADMIN_SECRET: operator access to /v1/admin/*
@@ -109,6 +106,8 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       TOGETHER_API_KEY: ${TOGETHER_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
       SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
       # Paths inside the container that map to the persistent volume
       TX_QUEUE_FILE: /app/gateway_data/tx_queue.jsonl
@@ -129,13 +128,19 @@ services:
     build:
       context: .
       dockerfile: infra/docker/dashboard.Dockerfile
-    container_name: tokenistt-dashboard
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/auth/setup-status >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${DASHBOARD_PORT:-3001}:3000"
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://tokenistt:${POSTGRES_PASSWORD}@postgres:5432/tokenistt
+      DB_POOL_MAX: ${DASHBOARD_DB_POOL_MAX:-5}
       GATEWAY_URL: http://gateway:3000
       TOKENISTT_BASE_URL: http://gateway:3000/v1
       # What developers' tools should call from outside Docker (shown in the dashboard's setup snippets)
@@ -160,7 +165,7 @@ services:
       postgres:
         condition: service_healthy
       gateway:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   pgdata:

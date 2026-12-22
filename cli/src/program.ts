@@ -13,12 +13,14 @@ import { registerMap } from './commands/map.js';
 import { registerContext } from './commands/context.js';
 import { registerMcp } from './commands/mcp.js';
 import { registerMemory } from './commands/memory.js';
+import { registerNano } from './commands/nano.js';
 import { registerReports } from './commands/reports.js';
 import { registerSearch } from './commands/search.js';
 import { registerRun } from './commands/run.js';
 import { registerSessions } from './commands/sessions.js';
 import { registerSetup } from './commands/setup.js';
 import { registerSync } from './commands/sync.js';
+import { registerTestRequest } from './commands/test-request.js';
 import { registerWatch } from './commands/watch.js';
 
 const require = createRequire(import.meta.url);
@@ -44,7 +46,9 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       'after',
       [
         '',
+        'Run `tokenistt nano install` to download Nano V1, then `tokenistt nano sync` inside a repository.',
         'New here? Run `tokenistt setup` for a guided walk-through, or by hand, in a Git repository:',
+        '  tokenistt setup --agent-prompt        print a setup prompt to give your AI coding agent',
         '  tokenistt init                       set up this repo (no network needed)',
         '  tokenistt agents connect claude-code track your coding agent (codex, antigravity too)',
         '  tokenistt run claude                 start your agent here, tracked, with a live status line',
@@ -54,7 +58,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
         'Groups:',
         '  Understand code   map, graph, search, analyze, impact, changes, context, memory',
         '  Watch agents      run, agents, sessions, watch, mcp',
-        '  Gateway and cost  login, logout, auth, connect, usage, cost, models, providers, policy, optimize, sync',
+        '  Gateway and cost  login, logout, auth, connect, test-request, usage, cost, models, providers, policy, optimize, sync',
         '',
         'Everything except the gateway group works offline.',
       ].join('\n'),
@@ -71,6 +75,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerSetup(program, getCtx);
   registerAuth(program, getCtx);
   registerConnect(program, getCtx);
+  registerTestRequest(program, getCtx);
   registerInit(program, getCtx);
   registerMap(program, getCtx);
   registerGraph(program, getCtx);
@@ -79,6 +84,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerWatch(program, getCtx);
   registerRun(program, getCtx);
   registerMemory(program, getCtx);
+  registerNano(program, getCtx);
   registerContext(program, getCtx);
   registerMcp(program, getCtx);
   registerImpact(program, getCtx);

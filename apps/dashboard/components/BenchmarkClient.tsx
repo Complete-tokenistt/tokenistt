@@ -27,7 +27,6 @@ export default function BenchmarkClient() {
     "gpt-4o-mini",
     "claude-3-haiku",
   ]);
-  const [gatewayUrl, setGatewayUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
 
   const [running, setRunning] = useState(false);
@@ -36,7 +35,6 @@ export default function BenchmarkClient() {
   const [results, setResults] = useState<BenchmarkResult[] | null>(null);
   const [mode, setMode] = useState<Mode>(null);
   const [recommendedId, setRecommendedId] = useState<string | null>(null);
-  const [switchedTo, setSwitchedTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -88,15 +86,14 @@ export default function BenchmarkClient() {
     );
   }
 
-  // Runs the eval on the server (live via gateway, or simulated fallback).
+  // Runs the evaluation through this dashboard's gateway.
   // The progress bar animates during the (possibly long) request.
   async function runEval() {
-    if (selected.length === 0 || prompts.length === 0 || running) return;
+    if (selected.length === 0 || prompts.length === 0 || !apiKey.trim() || running) return;
     setRunning(true);
     setProgress(0);
     setResults(null);
     setRecommendedId(null);
-    setSwitchedTo(null);
     setError(null);
     setMode(null);
 
@@ -112,8 +109,7 @@ export default function BenchmarkClient() {
         body: JSON.stringify({
           models: selected,
           prompts,
-          baseURL: gatewayUrl || undefined,
-          apiKey: apiKey || undefined,
+          apiKey: apiKey.trim(),
         }),
       });
       if (!res.ok) {
@@ -128,7 +124,7 @@ export default function BenchmarkClient() {
       };
       if (data.mode !== "live") {
         throw new Error(
-          "Results were not produced by a live gateway run, so they are not shown. Configure the gateway URL and API key.",
+          "The gateway returned an invalid benchmark response.",
         );
       }
       setResults(data.results);
@@ -208,29 +204,6 @@ export default function BenchmarkClient() {
         row.original.id === recommendedId ? (
           <Badge tone="emerald">Recommended</Badge>
         ) : null,
-    },
-    {
-      id: "action",
-      header: "",
-      cell: ({ row }) => {
-        const isRec = row.original.id === recommendedId;
-        return (
-          <button
-            onClick={() => {
-              setRecommendedId(row.original.id);
-              setSwitchedTo(row.original.label);
-            }}
-            disabled={isRec}
-            className={
-              isRec
-                ? "rounded-md bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-200"
-                : "rounded-md bg-brand-600 px-2 py-1 text-xs font-medium text-white hover:bg-brand-700"
-            }
-          >
-            {isRec ? "✓ Active" : "Switch to this model"}
-          </button>
-        );
-      },
     },
   ];
 
@@ -314,30 +287,17 @@ export default function BenchmarkClient() {
       {/* 3. Gateway settings + run */}
       <Section
         title="3 · Run evaluation"
-        description="Runs live through the Tokenistt gateway. Requires a gateway URL and API key."
+        description="Runs through this dashboard’s gateway using your Tokenistt API key."
       >
-        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="mb-4 max-w-md">
           <label className="text-xs mono" style={{ color: "var(--fg-4)" }}>
-            Gateway URL (optional)
-            <input
-              value={gatewayUrl}
-              onChange={(e) => setGatewayUrl(e.target.value)}
-              placeholder="https://gateway.internal/v1"
-              className="mt-1 w-full rounded-md px-2 py-1.5 text-sm mono"
-              style={{
-                background: "var(--bg-3)",
-                color: "var(--fg)",
-                border: "1px solid var(--line)",
-              }}
-            />
-          </label>
-          <label className="text-xs mono" style={{ color: "var(--fg-4)" }}>
-            API key (optional)
+            Tokenistt API key
             <input
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               type="password"
-              placeholder="tk_live_…"
+              autoComplete="off"
+              placeholder="tktt_live_…"
               className="mt-1 w-full rounded-md px-2 py-1.5 text-sm mono"
               style={{
                 background: "var(--bg-3)",
@@ -350,7 +310,7 @@ export default function BenchmarkClient() {
 
         <button
           onClick={runEval}
-          disabled={selected.length === 0 || prompts.length === 0 || running}
+          disabled={selected.length === 0 || prompts.length === 0 || !apiKey.trim() || running}
           className="btn btn-violet btn-sm disabled:opacity-60"
         >
           {running ? "Running…" : "Run evaluation"}
@@ -378,17 +338,9 @@ export default function BenchmarkClient() {
               color: "var(--green)",
             }}
           >
-            Live evaluation via the Tokenistt gateway. Recommendation: switch
-            to <strong>{recommendedLabel}</strong> — best quality-per-cost
-            among accurate models.
+            Recommended model <strong>{recommendedLabel}</strong>
           </div>
           <DataTable columns={columns} data={results} />
-          {switchedTo && (
-            <p className="mt-3 text-xs mono" style={{ color: "var(--fg-3)" }}>
-              Active model set to <strong>{switchedTo}</strong> (local state —
-              would persist to the gateway in production).
-            </p>
-          )}
         </Section>
       )}
     </div>

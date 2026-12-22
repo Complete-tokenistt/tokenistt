@@ -3,8 +3,6 @@
 import { type ColumnDef } from "@tanstack/react-table";
 import type { TeamMember } from "@/lib/types";
 import { fmtUsd, fmtNumber, MODEL_COLORS } from "@/lib/format";
-import Badge from "./Badge";
-import BudgetBar from "./BudgetBar";
 import { DataTable } from "./DataTable";
 
 // Tiny per-member model-mix bar: expensive (warm) vs cheap (cool) at a glance.
@@ -53,11 +51,9 @@ export default function TeamMemberTable({ data }: { data: TeamMember[] }) {
       ),
     },
     {
-      id: "budget",
-      header: "Budget",
-      cell: ({ row }) => (
-        <BudgetBar used={row.original.spendUsd} budget={row.original.budgetUsd} />
-      ),
+      accessorKey: "tokens",
+      header: "Tokens (MTD)",
+      cell: ({ getValue }) => fmtNumber(getValue<number>()),
     },
     {
       accessorKey: "calls",
@@ -74,11 +70,9 @@ export default function TeamMemberTable({ data }: { data: TeamMember[] }) {
       cell: ({ row }) => <MiniModelBar models={row.original.models} />,
     },
     {
-      accessorKey: "status",
-      header: "Status",
-      cell: ({ getValue }) => (
-        <Badge tone={getValue<string>()}>{getValue<string>()}</Badge>
-      ),
+      accessorKey: "role",
+      header: "Role",
+      cell: ({ row }) => row.original.role ?? "Application actor",
     },
   ];
 

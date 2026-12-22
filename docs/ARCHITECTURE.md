@@ -22,7 +22,7 @@ Client app (OpenAI SDK, @tokenistt/sdk, curl)
     │                   │                         │
     ▼                   ▼                         ▼
 AI providers        Postgres 16               Redis 7 (optional)
-(OpenAI, Anthropic, (single instance)         rate limits, key cache,
+(OpenAI, Anthropic, (single instance)         rate limits,
  Azure, Bedrock,         │                    atomic budget reservation
  Groq, Together,         ▼
  Gemini, Ollama,    Management API  /v1/admin/*  (RBAC)
@@ -50,7 +50,7 @@ Other pieces: `apps/mcp-server` (MCP tools for agents, talks to the gateway API)
 
 Implemented in `apps/gateway/src/server.ts` and `apps/gateway/src/services/`:
 
-1. **Auth** — hash the virtual key (`tktt_live_…`), resolve it (Redis cache, Postgres fallback), reject revoked keys.
+1. **Auth** — hash the virtual key (`tktt_live_…`), resolve it in Postgres, and reject revoked keys. Redis holds rate-limit and budget counters by key ID.
 2. **Resolve scope** — organization, workspace, and `x-tokenistt-team` / `-project` slugs. Free-form attribution headers (`-repo`, `-ticket`, `-sprint`, `-feature`, `-customer`, `-employee`, `-environment`) are captured for later joins.
 3. **Policy** — conditions match model, team, environment, prompt keyword, etc. Effects: `allow`, `block`/`deny`, `force_model`, `require_approval`. A held request returns `403 approval_required` with an `approval_id`; once an admin approves, the caller's retry passes.
 4. **Budget** — org / team / project / virtual-key scopes, each measured only against its own spend. Modes `alert_only`, `auto_throttle`, `hard_cap`. Spend is reserved atomically (Redis) so concurrent requests can't overshoot. Crossing a threshold writes a deduplicated `budget_alerts` row and notifies Slack / webhook / email.

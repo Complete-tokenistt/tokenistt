@@ -103,7 +103,7 @@ describe('tokenistt run (end to end, with a stand-in agent)', () => {
   const env = () => ({ PATH: `${bin.dir}${delimiter}${process.env.PATH ?? ''}`, TOKENISTT_HOME: home.dir });
 
   it('says so when the agent is not installed', () => {
-    const r = runCli(repo.dir, ['run', 'codex', '--yes'], { env: { TOKENISTT_HOME: home.dir } });
+    const r = runCli(repo.dir, ['run', 'codex', '--yes'], { env: { PATH: bin.dir, TOKENISTT_HOME: home.dir } });
     assert.equal(r.code, 2);
     assert.match(r.err, /Codex was not found on your PATH/);
   });

@@ -4,7 +4,7 @@
  * offline and the next run covers the gap. The gateway's upserts make a repeat harmless.
  */
 import type { ApiClient } from '../api/client.js';
-import { listSessions, readPrices, refresh, summarize, type SessionSummary } from '../agents/sessions.js';
+import { readPrices, refresh, summarize, type SessionRow, type SessionSummary } from '../agents/sessions.js';
 import { GraphIndex } from '../graph/query.js';
 import { readMetadata } from '../graph/store.js';
 import type { Database } from '../store/db.js';
@@ -16,8 +16,21 @@ const MAX_MEMORIES = 500;
 const MAX_FILES = 500;
 const INGEST_BATCH = 500;
 
-const getMeta = (db: Database, key: string): string | undefined => (db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value;
-const setMeta = (db: Database, key: string, value: string): void => { db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value); };
+type Ack = { kind: 'session' | 'memory' | 'graph' | 'ledger'; key: string; revision: string };
+
+function acknowledge(db: Database, destination: string, records: Ack[]): void {
+  const insert = db.prepare(`INSERT INTO sync_acknowledgments (destination, kind, record_key, revision)
+    VALUES (?, ?, ?, ?) ON CONFLICT (destination, kind, record_key) DO UPDATE
+    SET revision = MAX(revision, excluded.revision)`);
+  db.exec('BEGIN');
+  try {
+    for (const record of records) insert.run(destination, record.kind, record.key, record.revision);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 function sessionPayload(s: SessionSummary): Record<string, unknown> {
   return {
@@ -46,20 +59,32 @@ export interface SyncPlan {
   sessions: number;
   memories: number;
   graph: boolean;
-  newSessionCursor: string | null;
-  newMemoryCursor: string | null;
+  records: Ack[];
+  more: boolean;
 }
 
-/** Only what changed since the last successful sync. */
-export function buildPayload(project: Project, db: Database, now = Date.now()): SyncPlan {
+/** Preview the next batch without changing its acknowledgments. */
+export function buildPayload(project: Project, db: Database, now = Date.now(), destination = ''): SyncPlan {
   refresh(project.repo.root, db);
-  const prices = readPrices(project.repo.root);
-  const sessionCursor = getMeta(db, 'sync_session_cursor') ?? '';
-  const memoryCursor = getMeta(db, 'sync_memory_cursor') ?? '';
-  const sessions = listSessions(db, { limit: 5000 }).filter((r) => r.last_event_at > sessionCursor).slice(-MAX_SESSIONS).map((r) => summarize(db, r, now, prices));
-  const memories = db.prepare(`SELECT * FROM memories WHERE updated_at > ? ORDER BY updated_at LIMIT ?`).all(memoryCursor, MAX_MEMORIES) as unknown as Memory[];
+  return buildBatch(project, db, destination, now, readPrices(project.repo.root));
+}
+
+function buildBatch(project: Project, db: Database, destination: string, now: number, prices: ReturnType<typeof readPrices>): SyncPlan {
+  const sessionRows = db.prepare(`SELECT s.* FROM agent_sessions s LEFT JOIN sync_acknowledgments a
+    ON a.destination = ? AND a.kind = 'session' AND a.record_key = s.key
+    WHERE a.revision IS NULL OR a.revision < s.last_event_at
+    ORDER BY s.last_event_at, s.key LIMIT ?`).all(destination, MAX_SESSIONS + 1) as unknown as SessionRow[];
+  const memoryRows = db.prepare(`SELECT m.* FROM memories m LEFT JOIN sync_acknowledgments a
+    ON a.destination = ? AND a.kind = 'memory' AND a.record_key = m.id
+    WHERE a.revision IS NULL OR a.revision < m.updated_at
+    ORDER BY m.updated_at, m.id LIMIT ?`).all(destination, MAX_MEMORIES + 1) as unknown as Memory[];
+  const pendingSessions = sessionRows.slice(0, MAX_SESSIONS);
+  const sessions = pendingSessions.map(row => summarize(db, row, now, prices));
+  const memories = memoryRows.slice(0, MAX_MEMORIES);
   const metadata = readMetadata(db);
-  const graphFresh = metadata && metadata.generatedAt !== getMeta(db, 'sync_graph_at');
+  const graphAck = db.prepare(`SELECT revision FROM sync_acknowledgments
+    WHERE destination = ? AND kind = 'graph' AND record_key = ''`).get(destination) as { revision: string } | undefined;
+  const graphFresh = !!metadata && (!graphAck || graphAck.revision < metadata.generatedAt);
   const repo = project.repo;
   const payload = {
     schema_version: 1,
@@ -71,11 +96,14 @@ export function buildPayload(project: Project, db: Database, now = Date.now()): 
       key: (m.dedupe_key ?? m.id).slice(0, 200), category: m.category, content: m.content.slice(0, 4000), source_kind: m.source_kind, source_ref: m.source_ref.slice(0, 500), status: m.status, updated_at: m.updated_at,
     })),
   };
-  const latest = (values: string[], fallback: string): string | null => values.reduce((a, b) => (b > a ? b : a), fallback) || null;
+  const records: Ack[] = [
+    ...pendingSessions.map(row => ({ kind: 'session' as const, key: row.key, revision: row.last_event_at })),
+    ...memories.map(row => ({ kind: 'memory' as const, key: row.id, revision: row.updated_at })),
+  ];
+  if (graphFresh) records.push({ kind: 'graph', key: '', revision: metadata.generatedAt });
   return {
-    payload, sessions: sessions.length, memories: memories.length, graph: !!graphFresh,
-    newSessionCursor: latest(sessions.map((s) => s.lastEventAt), sessionCursor),
-    newMemoryCursor: latest(memories.map((m) => m.updated_at), memoryCursor),
+    payload, sessions: sessions.length, memories: memories.length, graph: graphFresh, records,
+    more: sessionRows.length > MAX_SESSIONS || memoryRows.length > MAX_MEMORIES,
   };
 }
 
@@ -83,6 +111,7 @@ export interface SyncResult {
   sessions: number;
   memories: number;
   graph: boolean;
+  more: boolean;
   ledgerEvents: { accepted: number; duplicate: number; rejected: number; skippedProxied: number; skippedNoModel: number } | null;
 }
 
@@ -105,8 +134,8 @@ export async function sendLedger(project: Project, db: Database, client: ApiClie
   const gatewayHost = hostOf(client.baseUrl);
   const rows = db.prepare(`SELECT u.session_key, u.request_id, u.model, u.at, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_creation_tokens, s.agent, s.session_id, s.proxy_host, s.started_at
     FROM agent_usage u JOIN agent_sessions s ON s.key = u.session_key
-    WHERE NOT EXISTS (SELECT 1 FROM agent_ledger_sent l WHERE l.session_key = u.session_key AND l.request_id = u.request_id)`).all() as Array<{ session_key: string; request_id: string; model: string | null; at: string | null; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_creation_tokens: number; agent: string; session_id: string; proxy_host: string | null; started_at: string }>;
-  const mark = db.prepare('INSERT OR IGNORE INTO agent_ledger_sent (session_key, request_id) VALUES (?, ?)');
+    WHERE NOT EXISTS (SELECT 1 FROM sync_acknowledgments a WHERE a.destination = ? AND a.kind = 'ledger'
+      AND a.record_key = json_array(u.session_key, u.request_id))`).all(client.syncDestination) as Array<{ session_key: string; request_id: string; model: string | null; at: string | null; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_creation_tokens: number; agent: string; session_id: string; proxy_host: string | null; started_at: string }>;
   const eligible = rows.filter((r) => {
     if (r.proxy_host && r.proxy_host === gatewayHost) { out.skippedProxied++; return false; }
     if (!r.model || !PROVIDER[r.agent]) { out.skippedNoModel++; return false; }
@@ -124,25 +153,25 @@ export async function sendLedger(project: Project, db: Database, client: ApiClie
         attribution: { project: project.config.name, session: r.session_id, feature: `agent:${r.agent}` },
       })),
     }, { idempotent: true });
+    const records: Ack[] = [];
     batch.forEach((r, j) => {
       const status = res.results[j]?.status;
       if (status === 'accepted') out.accepted++;
       else if (status === 'duplicate') out.duplicate++;
       else out.rejected++;
-      if (status === 'accepted' || status === 'duplicate') mark.run(r.session_key, r.request_id);
+      if (status === 'accepted' || status === 'duplicate') {
+        records.push({ kind: 'ledger', key: JSON.stringify([r.session_key, r.request_id]), revision: '' });
+      }
     });
+    acknowledge(db, client.syncDestination, records);
   }
   return out;
 }
 
 export async function runSync(project: Project, db: Database, client: ApiClient): Promise<SyncResult> {
-  const plan = buildPayload(project, db);
+  const plan = buildPayload(project, db, Date.now(), client.syncDestination);
   await client.post('key', '/v1/sync', plan.payload, { idempotent: true });
-  // Only after the gateway has it, so a failure resends rather than skips.
-  if (plan.newSessionCursor) setMeta(db, 'sync_session_cursor', plan.newSessionCursor);
-  if (plan.newMemoryCursor) setMeta(db, 'sync_memory_cursor', plan.newMemoryCursor);
-  const generatedAt = readMetadata(db)?.generatedAt;
-  if (plan.graph && generatedAt) setMeta(db, 'sync_graph_at', generatedAt);
+  acknowledge(db, client.syncDestination, plan.records);
   const ledgerEvents = project.config.sync.ledger ? await sendLedger(project, db, client) : null;
-  return { sessions: plan.sessions, memories: plan.memories, graph: plan.graph, ledgerEvents };
+  return { sessions: plan.sessions, memories: plan.memories, graph: plan.graph, more: plan.more, ledgerEvents };
 }

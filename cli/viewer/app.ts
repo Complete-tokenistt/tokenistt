@@ -514,10 +514,18 @@ async function select(id: string): Promise<void> {
 
   const h = document.createElement('h2');
   h.textContent = (d.node.metadata?.qualified as string | undefined) ?? d.node.name;
+  const heading = document.createElement('div');
+  heading.className = 'detail-heading';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.textContent = 'Close';
+  close.setAttribute('aria-label', 'Close details');
+  close.addEventListener('click', () => { deselect(); $('graph').focus(); });
+  heading.append(h, close);
   const kind = document.createElement('p');
   kind.className = 'kind';
   kind.textContent = describe(d);
-  panel.append(h, kind);
+  panel.append(heading, kind);
   const ref = d.node.path ? (d.node.startLine ? `${d.node.path}:${d.node.startLine}${d.node.endLine && d.node.endLine !== d.node.startLine ? `-${d.node.endLine}` : ''}` : d.node.path) : undefined;
   if (ref) {
     const where = document.createElement('p');
@@ -834,47 +842,90 @@ async function rebuild(): Promise<void> {
 function bindSearch(): void {
   const input = $<HTMLInputElement>('search');
   const list = $<HTMLUListElement>('results');
+  const status = $('search-status');
   let items: ViewNode[] = [];
   let active = -1;
   let timer = 0;
-  const render = (): void => {
+  let request: AbortController | undefined;
+  const highlight = (next: number): void => {
+    list.children[active]?.setAttribute('aria-selected', 'false');
+    active = next;
+    const option = list.children[active];
+    if (!option) { input.removeAttribute('aria-activedescendant'); return; }
+    option.setAttribute('aria-selected', 'true');
+    input.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({ block: 'nearest' });
+  };
+  const clear = (): void => {
+    clearTimeout(timer);
+    request?.abort();
+    items = [];
+    highlight(-1);
     list.replaceChildren();
-    list.hidden = items.length === 0 && input.value.trim() === '';
-    if (input.value.trim() && items.length === 0) {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    status.textContent = '';
+  };
+  const choose = (node: ViewNode): void => {
+    input.value = node.name;
+    $('graph').focus();
+    void reveal(node.id).catch(() => say('Could not open this result. Try again.', 4000));
+  };
+  const draw = (): void => {
+    if (!items.length) { status.textContent = 'No matches.'; return; }
+    status.textContent = '';
+    list.replaceChildren(...items.map((v, i) => {
       const li = document.createElement('li');
-      li.textContent = 'No matches. Search by file name, symbol, route or table.';
-      list.append(li);
-      return;
-    }
-    items.forEach((v, i) => {
-      const li = document.createElement('li');
+      li.id = `search-option-${i}`;
       li.setAttribute('role', 'option');
-      li.setAttribute('aria-selected', String(i === active));
-      li.textContent = v.name;
+      li.setAttribute('aria-selected', 'false');
+      const name = document.createElement('span');
+      name.textContent = v.name;
       const small = document.createElement('small');
       small.textContent = `${TYPE_SINGULAR[v.type] ?? v.type}${v.path ? ` in ${v.path}` : ''}`;
-      li.append(small);
-      li.addEventListener('mousedown', (e) => { e.preventDefault(); choose(v); });
-      list.append(li);
-    });
+      li.append(name, small);
+      li.addEventListener('mousedown', (e) => e.preventDefault());
+      li.addEventListener('click', () => choose(v));
+      return li;
+    }));
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
   };
-  const choose = (v: ViewNode): void => { list.hidden = true; input.blur(); void reveal(v.id); };
-  input.addEventListener('input', () => {
-    clearTimeout(timer);
+  const search = (): void => {
+    clear();
+    const q = input.value.trim();
+    if (!q) return;
     timer = window.setTimeout(async () => {
-      const q = input.value.trim();
-      items = q ? (await api<{ items: ViewNode[] }>(`/api/search?q=${encodeURIComponent(q)}`)).items : [];
-      active = -1;
-      render();
+      const next = new AbortController();
+      request = next;
+      status.textContent = 'Searching…';
+      try {
+        const found = await api<{ items: ViewNode[] }>(`/api/search?q=${encodeURIComponent(q)}`, { signal: next.signal });
+        if (!next.signal.aborted) { items = found.items; draw(); }
+      } catch {
+        if (!next.signal.aborted) status.textContent = 'Search unavailable. Edit your query to retry.';
+      } finally {
+        if (request === next) request = undefined;
+      }
     }, 120);
-  });
+  };
+  input.addEventListener('input', search);
+  input.addEventListener('focus', search);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); render(); e.preventDefault(); }
-    else if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); render(); e.preventDefault(); }
-    else if (e.key === 'Enter') { const v = items[Math.max(active, 0)]; if (v) choose(v); }
-    else if (e.key === 'Escape') { list.hidden = true; input.blur(); }
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      $('graph').focus();
+    } else if (items.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      highlight(e.key === 'ArrowDown' ? Math.min(items.length - 1, active + 1) : active === -1 ? items.length - 1 : Math.max(0, active - 1));
+    } else if (e.key === 'Enter') {
+      const v = items[Math.max(active, 0)];
+      if (v) { e.preventDefault(); choose(v); }
+    }
   });
-  input.addEventListener('blur', () => { list.hidden = true; });
+  input.addEventListener('blur', clear);
 }
 
 async function loadRecent(): Promise<void> {
@@ -997,10 +1048,40 @@ async function main(): Promise<void> {
     void applyLayout(true).then(fit);
   }));
 
+  const filters = $('view-options');
+  const filterButton = $('toggle-filters');
+  const compact = matchMedia('(max-width: 900px)');
+  const showFilters = (open: boolean): void => {
+    filters.classList.toggle('open', open);
+    filterButton.setAttribute('aria-expanded', String(open));
+  };
+  filterButton.addEventListener('click', () => {
+    const open = !filters.classList.contains('open');
+    showFilters(open);
+    if (open) filters.querySelector<HTMLButtonElement>('button')?.focus();
+  });
+  compact.addEventListener('change', () => {
+    if (compact.matches && filters.contains(document.activeElement)) filterButton.focus();
+    showFilters(false);
+  });
+  filters.addEventListener('click', (e) => {
+    if (compact.matches && e.target instanceof Element && e.target.closest('#recent button')) {
+      showFilters(false);
+      $('graph').focus();
+    }
+  });
+  document.querySelector('.canvas-wrap')?.addEventListener('pointerdown', () => {
+    if (filters.classList.contains('open')) showFilters(false);
+  });
+
   document.addEventListener('keydown', (e) => {
     const typing = document.activeElement instanceof HTMLInputElement;
     if (e.key === '/' && !typing) { e.preventDefault(); $<HTMLInputElement>('search').focus(); }
-    else if (e.key === 'Escape') { if (mode === 'focus') void leaveFocus(); else deselect(); }
+    else if (e.key === 'Escape') {
+      if (filters.classList.contains('open')) { showFilters(false); filterButton.focus(); }
+      else if (mode === 'focus') void leaveFocus();
+      else deselect();
+    }
     else if ((e.key === 'f' || e.key === 'F') && !typing) fit();
   });
   window.addEventListener('resize', () => { hulls.markDirty(); sigma.refresh(); });

@@ -74,20 +74,36 @@ describe('what sync sends', () => {
     assert.equal(buildPayload(project, db).sessions, 1, 'nothing was lost');
     const gw = await gateway();
     assert.equal((await runSync(project, db, client(gw.url))).sessions, 1);
-    const next = buildPayload(project, db);
+    const next = buildPayload(project, db, Date.now(), client(gw.url).syncDestination);
     assert.equal(next.sessions, 0);
     assert.equal(next.memories, 0);
     await new Promise((r) => setTimeout(r, 5));
     handleHook('claude-code', JSON.stringify({ session_id: 'sess1', hook_event_name: 'Stop', cwd: t.dir }));
     refresh(t.dir, db);
-    assert.equal(buildPayload(project, db).sessions, 1, 'a session with new events goes again');
+    assert.equal(buildPayload(project, db, Date.now(), client(gw.url).syncDestination).sessions, 1, 'a session with new events goes again');
+  });
+
+  it('leaves equal-timestamp records beyond the batch limit pending, even across destinations', async () => {
+    const { project, db } = setup();
+    const insert = db.prepare('INSERT INTO agent_sessions (key, agent, session_id, started_at, last_event_at, status) VALUES (?, ?, ?, ?, ?, ?)');
+    const at = '2026-11-02T10:00:00.000Z';
+    for (let i = 0; i < 201; i++) insert.run(`session:${i}`, 'claude-code', `test-${i}`, at, at, 'active');
+    const gw = await gateway();
+    const destination = client(gw.url);
+    const first = await runSync(project, db, destination);
+    assert.equal(first.sessions, 200);
+    assert.equal(first.more, true);
+    assert.equal((await runSync(project, db, destination)).sessions, 1);
+    assert.equal((await runSync(project, db, destination)).sessions, 0);
+    const anotherKey = new ApiClient({ apiUrl: gw.url, apiKey: `${KEY}_second` });
+    assert.equal((await runSync(project, db, anotherKey)).sessions, 200);
   });
   it('sends the graph once per build', async () => {
     const { db, project } = setup();
     await indexProject(project, db);
     const gw = await gateway();
     assert.equal((await runSync(project, db, client(gw.url))).graph, true);
-    assert.equal(buildPayload(project, db).graph, false);
+    assert.equal(buildPayload(project, db, Date.now(), client(gw.url).syncDestination).graph, false);
     await indexProject(project, db, { now: () => new Date(Date.now() + 1000) });
     assert.equal(buildPayload(project, db).graph, true);
   });
