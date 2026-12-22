@@ -50,7 +50,7 @@ Then open **Get started** to create an API key, send a request, and see its cost
 
 The default `AUTH_MODE=jwt` requires a sign-in. `AUTH_MODE=open` gives every visitor owner access and is intended for local trials.
 Set `GATEWAY_PORT` and `DASHBOARD_PORT` if the default ports are occupied. Postgres and Redis stay inside the Compose
-network. See the [deployment guide](docs/DEPLOYMENT.md) for project isolation, backups, and rollback.
+network. See the [deployment guide](docs/DEPLOYMENT.md) for the TLS profile, project isolation, backups, upgrades, retention and rollback.
 
 **Next:** the **[User guide](docs/GUIDE.md)** walks through real traffic, budgets, policies and approvals, routing, provider keys,
 attribution, MCP, hardening for non-local use, and troubleshooting.
@@ -296,7 +296,7 @@ logging never blocks the request path · provider differences live in adapters.
 
 | Variable | Needed | Purpose |
 |---|---|---|
-| `AUTH_MODE` | – | `open` (default, no login) or `jwt` (sign-in required) |
+| `AUTH_MODE` | – | `jwt` (default, sign-in required) or `open` (no login, throwaway local installs only) |
 | `DATABASE_URL` | yes | Postgres |
 | `REDIS_URL` | recommended | Shared rate limits and atomic budget reservation. `REDIS_REQUIRED=true` refuses to start without it |
 | `ADMIN_SECRET` · `MASTER_KEY` · `ENCRYPTION_KEY` · `JWT_SECRET` | yes | Generated for you by `node scripts/setup.mjs` |

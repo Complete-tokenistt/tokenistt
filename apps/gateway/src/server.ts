@@ -81,6 +81,12 @@ validateSecrets();
 const app = express();
 let startupComplete = false;
 app.disable('x-powered-by');
+// Behind a reverse proxy (Caddy/nginx/ALB) set TRUST_PROXY (e.g. 1, or a CIDR list) so rate limits and
+// logs see the real client IP instead of the proxy's.
+if (process.env.TRUST_PROXY) {
+  const tp = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(tp) ? Number(tp) : tp === 'true' ? true : tp);
+}
 app.use(helmet());
 app.use(cors(corsOptions()));
 app.use(express.json({
@@ -212,11 +218,12 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 // Routes
 // ---------------------------------------------------------------------------
 
+// /health: liveness. Reports database reachability as `degraded` but stays 200, because the gateway fails open
+// and queues usage while Postgres is down. Use /ready to take an instance out of rotation.
 app.get('/health', async (_req: Request, res: Response) => {
   const dbConnected = process.env.DATABASE_URL
     ? await checkDbConnection()
     : null;
-
   res.json({
     status:    dbConnected === false ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
@@ -755,6 +762,13 @@ const server = app.listen(PORT, async () => {
 async function shutdown(signal: string) {
   startupComplete = false;
   console.log(`\n${signal} received — shutting down gracefully...`);
+  // Don't hang forever on keep-alive or long streaming connections.
+  const forceMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 15000;
+  setTimeout(() => {
+    console.error(`Shutdown exceeded ${forceMs}ms — forcing exit.`);
+    process.exit(1);
+  }, forceMs).unref();
+  server.closeIdleConnections();
   server.close(async () => {
     stopPartitionMaintenanceScheduler();
     stopDrainScheduler();

@@ -11,6 +11,9 @@ export function getRedisClient(): Redis | null {
       redisClient = new Redis(redisUrl, {
         lazyConnect: true,
         maxRetriesPerRequest: 1,
+        // Never give up: a transient Redis outage must not leave the gateway without rate limiting and
+        // budget reservation until the next restart. While disconnected, getRedisClient() returns null and
+        // callers fall back to the database.
         retryStrategy: (times) => {
           // A required Redis service may restart after the gateway has started. Keep reconnecting
           // so the readiness probe can recover without an operator restarting the gateway.
