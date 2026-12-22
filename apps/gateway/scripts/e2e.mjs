@@ -62,9 +62,11 @@ const env = {
 };
 
 const results = [];
+// Failure details can echo response bodies that carry a one-time virtual key: mask keys before logging.
+const redact = value => String(value ?? '').replace(/tktt_live_[A-Za-z0-9_]+/g, 'tktt_live_***');
 const check = (name, ok, detail = '') => {
   results.push({ name, ok });
-  console.log(`${ok ? '  ✔' : '  ✖'} ${name}${ok ? '' : `  → ${detail}`}`);
+  console.log(`${ok ? '  ✔' : '  ✖'} ${name}${ok ? '' : `  → ${redact(detail)}`}`);
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
