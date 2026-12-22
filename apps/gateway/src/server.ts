@@ -56,6 +56,8 @@ import { logsRouter }                              from './routes/logs.js';
 import { journeyRouter } from './routes/journey.js';
 import { ingestRouter }                            from './routes/ingest.js';
 import { syncRouter }                              from './routes/sync.js';
+import { nativeRouter }                            from './routes/native.js';
+import { guardRequest, blockBody }                  from './services/breaker/index.js';
 import { buildOpenApi }                            from './openapi.js';
 import { ingestWebhook, startConnectorScheduler, stopConnectorScheduler } from './services/connectorService.js';
 import { ConnectorError }                          from './connectors/registry.js';
@@ -165,6 +167,7 @@ app.use('/v1', logsRouter);
 app.use('/v1', journeyRouter);
 app.use('/v1', ingestRouter); // usage events from SDKs / the CLI, authenticated by virtual key
 app.use('/v1', syncRouter); // repository summaries from the CLI, authenticated by virtual key
+app.use('/v1', nativeRouter); // metered passthrough: Anthropic-native /v1/messages and /v1/embeddings
 app.use('/v1/admin', managementRouter); // RBAC management API (falls through for legacy routes)
 app.use('/v1/admin', adminRouter);
 app.use('/v1/providers', providersRouter);
@@ -392,6 +395,19 @@ app.post('/v1/chat/completions', async (req: Request, res: Response, next: NextF
     }
     if (budget.throttleMs > 0) {
       await new Promise(resolve => setTimeout(resolve, budget.throttleMs));
+    }
+
+    // ── Step 2.75: runaway-run breaker (before the cache, so cached loops still count) ──
+    const held = await guardRequest(auth, req, res);
+    if (held) {
+      res.status(403).json(blockBody(held, 'openai'));
+      logTransaction({
+        auth, provider: 'breaker', model: req.body.model, endpoint: '/v1/chat/completions', requestId,
+        promptTokens: 0, completionTokens: 0, totalTokens: 0, inputCostUsd: 0, outputCostUsd: 0, costUsd: 0,
+        durationMs: Date.now() - startTime, status: 'error', errorCode: 'circuit_open', projectTag: req.body.project_tag,
+        metadata: { cost_status: 'NOT_APPLICABLE', breaker_rule: held.rule, trip_id: held.tripId },
+      }).catch(() => {});
+      return;
     }
 
     // ── Step 2.8: opt-in prompt compression ─────────────────────────────────

@@ -51,7 +51,7 @@ docker compose -p tokenistt --profile tls up -d --wait
 ```
 
 Caddy obtains a certificate automatically. It forwards the developer-facing gateway paths (`/v1/chat/completions`,
-`/v1/batch/chat/completions`, `/v1/models`, `/v1/model-connections`, `/v1/openapi.json`, `/v1/ingest/*`, `/v1/sync`,
+`/v1/batch/chat/completions`, `/v1/messages`, `/v1/embeddings`, `/v1/models`, `/v1/model-connections`, `/v1/openapi.json`, `/v1/ingest/*`, `/v1/sync`,
 `/v1/logs`, `/v1/usage/*`, `/v1/admin/*`, `/health`, `/ready`) to the gateway and everything else to the dashboard.
 Developers and the CLI use `https://<DOMAIN>` as the gateway address.
 

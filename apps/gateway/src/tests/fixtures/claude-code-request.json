@@ -1,0 +1,15 @@
+{
+  "verified": true,
+  "client": "Claude Code 2.1.330, captured 2026-12-01 with scripts/capture-agent-request.mjs; values replaced",
+  "path": "/v1/messages?beta=true",
+  "headers": { "x-claude-code-session-id": "11111111-2222-4333-8444-555555555555", "anthropic-version": "2023-06-01", "x-app": "cli" },
+  "body": {
+    "model": "claude-sonnet-5-5",
+    "metadata": { "user_id": "{\"device_id\":\"0000\",\"account_uuid\":\"\",\"session_id\":\"11111111-2222-4333-8444-555555555555\"}" },
+    "stream": true,
+    "messages": [
+      { "role": "user", "content": [{ "type": "text", "text": "a" }, { "type": "text", "text": "b" }] },
+      { "role": "system", "content": [{ "type": "text", "text": "c" }] }
+    ]
+  }
+}

@@ -138,7 +138,21 @@ const ingestKey: Check = async ({ client }) => {
   }
 };
 
-export const CHECKS: Check[] = [nodeVersion, project, localDatabase, configPermissions, credentials, gatewayHealth, managementAuth, ingestKey];
+const runawayBreaker: Check = async ({ client }) => {
+  const title = 'Runaway breaker';
+  if (!client.hasManagementCredentials) return { id: 'breaker', title, status: 'skip', detail: 'No dashboard token / admin secret configured' };
+  try {
+    const s = await client.get<{ mode: string }>('management', '/v1/admin/breaker/settings');
+    return { id: 'breaker', title, status: 'ok', detail: `mode ${s.mode}` };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return { id: 'breaker', title, status: 'warn', detail: 'This gateway has no runaway breaker', fix: 'Update the gateway to use `tokenistt breaker`.' };
+    }
+    return { id: 'breaker', title, status: 'fail', detail: err instanceof CliError ? err.message : String(err), fix: err instanceof CliError ? err.hint : undefined };
+  }
+};
+
+export const CHECKS: Check[] = [nodeVersion, project, localDatabase, configPermissions, credentials, gatewayHealth, managementAuth, ingestKey, runawayBreaker];
 
 export interface DoctorReport {
   ok: boolean;
