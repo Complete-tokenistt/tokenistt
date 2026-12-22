@@ -11,7 +11,7 @@
     "test:invitations": "tsx --test tests/invitations.test.ts",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:integration": "tsx --test tests/tenant-isolation.test.ts"
+    "test:integration": "tsx --test tests/tenant-isolation.test.ts tests/spend-visibility.test.ts"
   },
   "dependencies": {
     "@tokenistt/sdk": "*",

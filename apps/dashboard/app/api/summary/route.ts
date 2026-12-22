@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool } from "@/lib/db";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { spendScope, viewerParam, visibleKeySql } from "@/lib/spend-scope";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -19,25 +20,29 @@ export async function GET(req: NextRequest) {
     if (period === "week") timeFilter = "now() - interval '7 days'";
 
     const orgId = session.orgId;
+    const viewer = viewerParam(session);
 
     const [sumRes, countRes, provRes] = await Promise.all([
       pool.query<{ total: string }>(`
         SELECT COALESCE(SUM(cost_usd), 0)::text AS total
         FROM transactions
         WHERE organization_id = $1 AND status = 'success' AND created_at >= ${timeFilter}
-      `, [orgId]),
+          AND ${visibleKeySql('virtual_key_id', 2)}
+      `, [orgId, viewer]),
       pool.query<{ count: string; avg_lat: string }>(`
         SELECT COUNT(*)::text AS count, COALESCE(AVG(duration_ms), 0)::text AS avg_lat
         FROM transactions
         WHERE organization_id = $1 AND status = 'success' AND created_at >= ${timeFilter}
-      `, [orgId]),
+          AND ${visibleKeySql('virtual_key_id', 2)}
+      `, [orgId, viewer]),
       pool.query<{ provider: string; spend: string }>(`
         SELECT provider, SUM(cost_usd)::text AS spend
         FROM transactions
         WHERE organization_id = $1 AND status = 'success' AND created_at >= ${timeFilter}
+          AND ${visibleKeySql('virtual_key_id', 2)}
         GROUP BY provider
         ORDER BY SUM(cost_usd) DESC
-      `, [orgId]),
+      `, [orgId, viewer]),
     ]);
 
     const totalSpend = parseFloat(sumRes.rows[0]?.total || "0");
@@ -46,6 +51,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       period,
+      spend_scope: spendScope(session),
       total_spend_usd: totalSpend,
       total_requests: totalRequests,
       avg_latency_ms: Math.round(avgLatencyMs),
