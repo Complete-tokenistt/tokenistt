@@ -73,6 +73,7 @@ export const ROUTES: RouteDoc[] = [
   { method: 'get', path: '/v1/admin/breaker/trips/{id}', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'One trip, with its evidence and the synced coding-agent session of the same run, if any.' },
   { method: 'post', path: '/v1/admin/breaker/trips/{id}/resume', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Let a stopped run continue, with one more allowance for the rule that tripped.' },
   { method: 'post', path: '/v1/admin/breaker/trips/{id}/kill', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Keep a stopped run blocked for 24 hours.' },
+  { method: 'patch', path: '/v1/admin/breaker/trips/{id}/review', tag: 'Agent runs', auth: ADMIN, permission: 'approvals:decide', summary: 'Review an alert-only trip as expected behavior or a confirmed incident.', body: '{ expected_behavior: boolean }' },
   { method: 'get', path: '/v1/admin/breaker/settings', tag: 'Agent runs', auth: ADMIN, permission: 'spend:read', summary: 'Breaker mode, thresholds and cooldown.' },
   { method: 'patch', path: '/v1/admin/breaker/settings', tag: 'Agent runs', auth: ADMIN, permission: 'policies:write', summary: 'Change the breaker mode, thresholds or cooldown.', body: '{ mode?: off|alert_only|enforce, thresholds?, cooldownSeconds? }' },
 
