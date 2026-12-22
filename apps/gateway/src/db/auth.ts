@@ -41,6 +41,8 @@ export interface AuthContext {
   costCenter: string;
   /** actor string — the `user` field from the SDK / token */
   actor: string;
+  /** Verified employee identity for personal CLI keys. */
+  employee?: string;
   /** budget cap for this key (USD) — null means unlimited */
   budgetCapUsd: number | null;
   /** how much has already been spent this period (USD) */
@@ -180,6 +182,8 @@ export async function authenticateRequest(
     budget_period:      string;
     allowed_providers:  string[] | null;
     status:             string;
+    expired:            boolean;
+    employee:           string | null;
     real_api_key:       string | null;
     budget_used_usd:    string;
     enforcement_mode:   string | null;
@@ -196,6 +200,8 @@ export async function authenticateRequest(
       vk.budget_period                             AS budget_period,
       vk.allowed_providers                         AS allowed_providers,
       vk.status                                    AS status,
+      COALESCE(vk.expires_at <= now(), false)       AS expired,
+      CASE WHEN vk.metadata->>'purpose' = 'cli' THEN u.email END AS employee,
       vk.metadata->>'real_api_key'                 AS real_api_key,
       vk.metadata->>'enforcement_mode'             AS enforcement_mode,
       COALESCE((vk.metadata->>'rate_limit_per_minute')::integer, 100) AS rate_limit_per_minute,
@@ -215,6 +221,7 @@ export async function authenticateRequest(
       )                                            AS budget_used_usd
     FROM  virtual_keys  vk
     LEFT  JOIN workspaces ws ON ws.id = vk.workspace_id AND ws.organization_id = vk.organization_id
+    LEFT  JOIN users u ON u.id = vk.owner_user_id AND u.organization_id = vk.organization_id
     WHERE (vk.key_hash = $1 OR vk.key_prefix = $2)
     LIMIT 1
     `,
@@ -231,6 +238,7 @@ export async function authenticateRequest(
   if (row.status !== 'active') {
     throw new AuthError(`Virtual key is ${row.status}`, 403);
   }
+  if (row.expired) throw new AuthError('Virtual key has expired.', 403);
 
   const budgetCap  = row.budget_cap_usd  ? parseFloat(row.budget_cap_usd)  : null;
   const budgetUsed = parseFloat(row.budget_used_usd);
@@ -245,7 +253,8 @@ export async function authenticateRequest(
     workspaceId:       row.workspace_id ? BigInt(row.workspace_id) : null,
     organizationId:    BigInt(row.org_id),
     costCenter:        row.cost_center,
-    actor:             parsed.userId,
+    actor:             row.employee ?? parsed.userId,
+    employee:          row.employee ?? undefined,
     budgetCapUsd:      budgetCap,
     budgetUsedUsd:     budgetUsed,
     budgetPeriod:      row.budget_period,

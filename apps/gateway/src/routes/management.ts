@@ -505,17 +505,20 @@ managementRouter.post('/keys', ...endpoint('keys:write', async (req, org) => {
   const cap = b.budgetCapUsd ?? b.budget_cap_usd;
   need(cap === undefined || cap === null || Number(cap) > 0, 'budgetCapUsd must be > 0');
   const keyInfo = generateVirtualKey(`org_${org}`, b.name);
-  const metadata = { rate_limit_per_minute: b.rateLimitPerMinute ?? 100, enforcement_mode: b.enforcementMode ?? 'hard_cap' };
+  const creator = req.principal!.userPublicId ?? null;
+  const personal = b.purpose === 'cli' && creator !== null;
+  const metadata = { rate_limit_per_minute: b.rateLimitPerMinute ?? 100, enforcement_mode: b.enforcementMode ?? 'hard_cap', ...(personal ? { purpose: 'cli' } : {}) };
   const { rows } = await pool().query(
-    `INSERT INTO virtual_keys (organization_id, workspace_id, name, key_prefix, key_hash, budget_cap_usd, budget_period, allowed_providers, status, metadata)
-     SELECT $1, w.id, $3, $4, $5, $6, COALESCE($7,'monthly'), $8, 'active', $9
+    `INSERT INTO virtual_keys (organization_id, workspace_id, name, key_prefix, key_hash, budget_cap_usd, budget_period, allowed_providers, status, metadata, created_by, owner_user_id)
+     SELECT $1, w.id, $3, $4, $5, $6, COALESCE($7,'monthly'), $8, 'active', $9, u.id, CASE WHEN $11::boolean THEN u.id END
        FROM (VALUES ($2::text)) AS requested(workspace_id)
        LEFT JOIN workspaces w ON w.id::text = requested.workspace_id AND w.organization_id = $1
-       WHERE requested.workspace_id IS NULL OR w.id IS NOT NULL
+       LEFT JOIN users u ON u.public_id::text = $10 AND u.organization_id = $1
+       WHERE (requested.workspace_id IS NULL OR w.id IS NOT NULL) AND (NOT $11::boolean OR u.id IS NOT NULL)
      RETURNING public_id::text AS id, name, key_prefix, budget_cap_usd::text, budget_period, allowed_providers, status, created_at`,
     [org, b.workspace_id ?? null, b.name, keyInfo.keyPrefix, keyInfo.keyHash, cap ?? null, b.budgetPeriod ?? null,
-     b.provider ? [String(b.provider).toLowerCase()] : [], JSON.stringify(metadata)]);
-  notFound(rows[0], 'Workspace');
+     b.provider ? [String(b.provider).toLowerCase()] : [], JSON.stringify(metadata), creator, personal]);
+  notFound(rows[0], personal ? 'Workspace or CLI user' : 'Workspace');
   audit(req, org, 'key.create', 'virtual_key', rows[0].id, undefined, rows[0]);
   // The raw token is shown exactly once and never stored.
   return created({ ...rows[0], token: keyInfo.rawToken });

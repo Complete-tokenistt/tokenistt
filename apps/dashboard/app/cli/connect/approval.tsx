@@ -16,7 +16,7 @@ export default function BrowserApproval({ port, state, gateway, device }: {
     try {
       const key = await gatewayFetch<{ token: string }>("keys", {
         method: "POST",
-        body: JSON.stringify({ name: `CLI · ${device}` }),
+        body: JSON.stringify({ name: `CLI · ${device}`, purpose: 'cli' }),
       });
       if (!key.token) throw new Error("The gateway did not return an application key.");
 

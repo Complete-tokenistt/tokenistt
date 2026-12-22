@@ -9,6 +9,7 @@ import { getPool } from '../db/pool.js';
 import { requestFingerprint, createApproval } from '../services/approvals.js';
 import { hashToken } from '../services/keyManager.js';
 import { authenticateRequest, AuthError } from '../db/auth.js';
+import { resolveAttribution } from '../services/workspaceResolver.js';
 
 const hasDb = !!process.env.DATABASE_URL;
 const sfx = randomUUID().slice(0, 8);
@@ -20,9 +21,9 @@ let base = '';
 let orgA: string;
 let orgB: string;
 
-function jwt(orgId: string, role: string, email = `${role}@example.com`, expOffset = 3600) {
+function jwt(orgId: string, role: string, email = `${role}@example.com`, expOffset = 3600, subject: string = randomUUID()) {
   const h = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const p = Buffer.from(JSON.stringify({ sub: randomUUID(), orgId, email, role, exp: Math.floor(Date.now() / 1000) + expOffset })).toString('base64url');
+  const p = Buffer.from(JSON.stringify({ sub: subject, orgId, email, role, exp: Math.floor(Date.now() / 1000) + expOffset })).toString('base64url');
   const sig = createHmac('sha256', JWT_SECRET).update(`${h}.${p}`).digest('base64url');
   return `${h}.${p}.${sig}`;
 }
@@ -95,6 +96,26 @@ describe('management API (RBAC, tenancy, audit)', { skip: !hasDb && 'DATABASE_UR
     assert.equal((await call('POST', '/budgets', { token: t, body: { scope_type: 'team', scope_id: 'abc', cap_usd: 5 } })).status, 400);
     assert.equal((await call('POST', '/policies', { token: t, body: { name: 'x', actions: { effect: 'explode' } } })).status, 400);
     assert.equal((await call('POST', '/routing-rules', { token: t, body: { name: 'r', strategy: 'cheapest', targets: [] } })).status, 400);
+  });
+
+  it('attributes personal CLI keys to the authenticated employee and rejects expired keys', async () => {
+    const email = `employee-${sfx}@example.com`;
+    const { rows: [employee] } = await getPool().query<{ public_id: string }>(
+      `INSERT INTO users (organization_id, email, display_name, role) VALUES ($1,$2,'Employee','developer') RETURNING public_id::text`, [orgA, email]);
+    const token = jwt(orgA, 'developer', email, 3600, employee.public_id);
+    const otherOrg = jwt(orgB, 'developer', email, 3600, employee.public_id);
+    const key = await call('POST', '/keys', { token, body: { name: 'CLI laptop', purpose: 'cli' } });
+    assert.equal(key.status, 201);
+    assert.equal((await call('POST', '/keys', { token: otherOrg, body: { name: 'CLI laptop', purpose: 'cli' } })).status, 404);
+    const auth = await authenticateRequest(`Bearer ${key.json.token}`);
+    assert.equal(auth.actor, email);
+    assert.equal((await resolveAttribution(auth, { 'x-tokenistt-employee': 'someone-else' })).employee, email);
+    await getPool().query(`UPDATE virtual_keys SET expires_at = now() - interval '1 second' WHERE public_id::text = $1`, [key.json.id]);
+    await assert.rejects(authenticateRequest(`Bearer ${key.json.token}`), /expired/);
+    const second = await call('POST', '/keys', { token, body: { name: 'CLI workstation', purpose: 'cli' } });
+    assert.equal(second.status, 201);
+    await getPool().query('DELETE FROM users WHERE public_id::text = $1', [employee.public_id]);
+    await assert.rejects(authenticateRequest(`Bearer ${second.json.token}`), /revoked/);
   });
 
   it('tenants cannot see or modify each other’s data', async () => {
