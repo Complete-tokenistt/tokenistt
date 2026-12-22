@@ -13,6 +13,7 @@ import { registerMap } from './commands/map.js';
 import { registerContext } from './commands/context.js';
 import { registerMcp } from './commands/mcp.js';
 import { registerMemory } from './commands/memory.js';
+import { registerNano } from './commands/nano.js';
 import { registerReports } from './commands/reports.js';
 import { registerSearch } from './commands/search.js';
 import { registerRun } from './commands/run.js';
@@ -45,6 +46,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
       'after',
       [
         '',
+        'Run `tokenistt nano install` to download Nano V1, then `tokenistt nano sync` inside a repository.',
         'New here? Run `tokenistt setup` for a guided walk-through, or by hand, in a Git repository:',
         '  tokenistt setup --agent-prompt        print a setup prompt to give your AI coding agent',
         '  tokenistt init                       set up this repo (no network needed)',
@@ -82,6 +84,7 @@ export function buildProgram(deps: ProgramDeps = {}): Command {
   registerWatch(program, getCtx);
   registerRun(program, getCtx);
   registerMemory(program, getCtx);
+  registerNano(program, getCtx);
   registerContext(program, getCtx);
   registerMcp(program, getCtx);
   registerImpact(program, getCtx);
