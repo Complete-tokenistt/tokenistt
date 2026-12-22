@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@clickhouse/client": "^1.24.1",
+    "@clickhouse/client": "^1.25.0",
     "dotenv": "^16.4.5",
     "kafkajs": "^2.2.4"
   },

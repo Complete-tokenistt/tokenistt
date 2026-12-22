@@ -16,6 +16,10 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: [version-update:semver-major]
+      # The tree-sitter runtime must match the prebuilt WASM grammars it loads. 0.27 fails inside its
+      # module loader with the current grammars (#128, #156), so upgrade runtime and grammars together by hand.
+      - dependency-name: web-tree-sitter
+      - dependency-name: tree-sitter-wasms
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
