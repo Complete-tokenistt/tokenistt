@@ -6,6 +6,7 @@ export type Role = 'owner' | 'admin' | 'finance' | 'developer' | 'viewer';
 
 export type Permission =
   | 'spend:read'
+  | 'spend:read_all'
   | 'budget:write'
   | 'keys:write'
   | 'users:write'
@@ -15,6 +16,8 @@ export type Permission =
 
 export const PERMISSIONS: Record<Permission, Role[]> = {
   'spend:read':     ['owner', 'admin', 'finance', 'developer', 'viewer'],
+  // Organization-wide spend. Without it a role sees only its own keys' usage.
+  'spend:read_all': ['owner', 'admin', 'finance', 'viewer'],
   'budget:write':   ['owner', 'admin', 'finance'],
   'keys:write':     ['owner', 'admin', 'developer'],
   'users:write':    ['owner', 'admin'],

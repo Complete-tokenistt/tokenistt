@@ -10,11 +10,14 @@ import { getPool, isDbAvailable } from "@/lib/db";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { PROVIDER_LABELS } from "@/lib/format";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { requireOrgSpend } from "@/lib/spend-scope";
 import type { InvoiceLine, ReconciliationRow, ReconciliationStatus } from "@/lib/types";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
+  const orgOnly = requireOrgSpend(session);
+  if (orgOnly) return orgOnly;
 
   const dbUp = await isDbAvailable();
   if (!dbUp) return dbUnavailable();
