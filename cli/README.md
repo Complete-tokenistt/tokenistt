@@ -128,7 +128,7 @@ The prompt at the bottom is always live. Type a question to search the graph and
 | Agents | Connected agents and their sessions. Open a session for its models, estimated cost, files changed and tests |
 | Memory | What the project remembers. Stale entries are marked `?`. Open an entry to read it in full |
 | Graph | Node and relationship counts, largest areas, most depended-on symbols |
-| Nano | Placeholder. Not built yet; shows nothing measured |
+| Nano | Local Ollama model status, context window, synced coding agents and cache; run `tokenistt nano install` and `tokenistt nano sync` |
 | FinOps | Tabs for **Overview**, **Models**, **Daily**, **Weekly** and **Sessions**: tokens and cost from your gateway's ledger (needs `tokenistt login`), and, separately, coding-agent usage recorded on this machine. Weeks start on Monday (UTC). Switch tabs with `[` and `]`, the arrow keys on an empty prompt, or a click |
 
 | Key | Action |
@@ -460,7 +460,11 @@ endpoint). Dashboard tokens expire; `tokenistt auth status` shows when, and `doc
 | `tokenistt search <query>` | Find related code, memories and sessions |
 | `tokenistt analyze` | Circular imports, coupling, boundaries, entry points, isolated files, possible duplicates. `--trace "GET /users"` follows a route to its tables |
 | `tokenistt embeddings` | Optional: build vectors for semantic search |
-| `tokenistt` | On a terminal, the interactive app: Home (overview and live activity), Agents, Memory, Graph, Nano (placeholder) and FinOps (gateway spend, models, budgets), with a prompt at the bottom. `Tab` switches screen, `Ctrl+K` opens the command palette, `/` starts a command, plain text searches the graph and memory, `Ctrl+C` quits. Elsewhere (pipes, CI, `--json`), a plain status. `TOKENISTT_ASCII=1` forces plain-ASCII drawing |
+| `tokenistt nano install` | Download and load the local Nano v1 model (approximately 366 MB). Requires Ollama. |
+| `tokenistt nano status` | Inspect the local model without starting Ollama or downloading anything. |
+| `tokenistt nano sync` | Refresh local repository context and configure detected coding agents via MCP. Run after installing Nano. |
+| `tokenistt nano "<task>"` | Retrieve project context selected by Nano; falls back to regular context if inference is unavailable. |
+| `tokenistt` | On a terminal, the interactive app: Home (overview and live activity), Agents, Memory, Graph, Nano and FinOps (gateway spend, models, budgets), with a prompt at the bottom. `Tab` switches screen, `Ctrl+K` opens the command palette, `/` starts a command, plain text searches the graph and memory, `Ctrl+C` quits. Elsewhere (pipes, CI, `--json`), a plain status. `TOKENISTT_ASCII=1` forces plain-ASCII drawing |
 | `tokenistt sync` | Send summaries to your gateway. Off until `--enable`. `--dry-run`, `--ledger` |
 | `tokenistt usage`, `tokenistt cost` | From your gateway's ledger, `--by` model, user, customer, project, feature and more. `--days`, `--since`, `--csv` |
 | `tokenistt models` | The catalog. `--refresh` saves prices here for session cost estimates |
