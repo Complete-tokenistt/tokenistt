@@ -1,9 +1,10 @@
 import { app } from "./server";
-import { PORT } from "./config";
+import { BIND_HOST, PORT, validateConfig } from "./config";
 import { selectBackend } from "./backends";
 
-app.listen(PORT, () => {
+validateConfig();
+app.listen(PORT, BIND_HOST, () => {
   console.log(
-    `credential-manager listening on :${PORT} (backend=${selectBackend().name})`,
+    `credential-manager listening on ${BIND_HOST}:${PORT} (backend=${selectBackend().name})`,
   );
 });

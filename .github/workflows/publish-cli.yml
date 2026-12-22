@@ -1,38 +1,67 @@
-name: Publish CLI
+﻿name: Publish CLI
 
-# Push a tag like `cli-v0.1.0` to publish tokenistt-cli to npm.
-# Requires the NPM_TOKEN repository secret (an npm automation token with publish rights on tokenistt-cli).
+# Publish from a reviewed main commit using an npm trusted publisher configured for this workflow.
 on:
   push:
     tags: ['cli-v*.*.*']
 
 permissions:
   contents: read
-  id-token: write # npm provenance
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
-      - name: Check tag matches package version
+      - name: Verify release tag
+        shell: bash
         run: |
-          tag="${GITHUB_REF_NAME#cli-v}"
-          pkg="$(node -p "require('./cli/package.json').version")"
-          if [ "$tag" != "$pkg" ]; then
-            echo "::error::Tag cli-v$tag does not match cli/package.json version $pkg"
-            exit 1
-          fi
+          git fetch origin main
+          git merge-base --is-ancestor HEAD origin/main
+          test "${GITHUB_REF_NAME#cli-v}" = "$(node -p "require('./cli/package.json').version")"
+          test -f apps/dashboard/app/agent-activity/page.tsx
+          test -f apps/dashboard/app/api/cli/connection/route.ts
+          test -f cli/src/services/setup-agent-prompt.ts
+          git grep -q sync_acknowledgments -- cli/src/sync/sync.ts
       - run: npm ci
       - run: npm run typecheck -w cli
       - run: npm run build -w cli
       - run: npm test -w cli
+      - name: Smoke-test the packed CLI outside the repository
+        shell: bash
+        run: |
+          work="$(mktemp -d)"
+          bundle="$(npm pack -w cli --pack-destination "$work" --silent)"
+          npm install --prefix "$work/install" "$work/$bundle" --no-audit --no-fund
+          cd "$work"
+          node install/node_modules/tokenistt-cli/bin/tokenistt.js --version
+          node install/node_modules/tokenistt-cli/bin/tokenistt.js setup --agent-prompt
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run build -w cli
       - run: npm publish -w cli --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

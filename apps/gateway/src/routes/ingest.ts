@@ -94,10 +94,12 @@ ingestRouter.post('/ingest/events', ipLimiter, async (req: Request, res: Respons
 
   try {
     const pool = getPool();
-    const key = (await pool.query<{ id: string; organization_id: string; workspace_id: string | null; cost_center: string; public_id: string }>(
+    const key = (await pool.query<{ id: string; organization_id: string; workspace_id: string | null; cost_center: string; public_id: string; employee: string | null }>(
       `SELECT vk.id::text, vk.organization_id::text, vk.workspace_id::text, vk.public_id::text,
-              COALESCE(ws.cost_center, 'default') AS cost_center
-         FROM virtual_keys vk LEFT JOIN workspaces ws ON ws.id = vk.workspace_id
+              COALESCE(ws.cost_center, 'default') AS cost_center,
+              CASE WHEN vk.metadata->>'purpose' = 'cli' THEN u.email END AS employee
+         FROM virtual_keys vk LEFT JOIN workspaces ws ON ws.id = vk.workspace_id AND ws.organization_id = vk.organization_id
+         LEFT JOIN users u ON u.id = vk.owner_user_id AND u.organization_id = vk.organization_id
         WHERE vk.key_hash = $1 AND vk.status = 'active' AND (vk.expires_at IS NULL OR vk.expires_at > now())`,
       [hashToken(token)])).rows[0];
     if (!key) return void authFail(res, 'Invalid or revoked key.');
@@ -109,7 +111,7 @@ ingestRouter.post('/ingest/events', ipLimiter, async (req: Request, res: Respons
     }
 
     const org = BigInt(key.organization_id);
-    const auth = { organizationId: org } as AuthContext;
+    const auth = { organizationId: org, employee: key.employee ?? undefined } as AuthContext;
     const now = Date.now();
     const hourStart = now - (now % 3_600_000);
     const results: Result[] = [];
@@ -157,7 +159,7 @@ ingestRouter.post('/ingest/events', ipLimiter, async (req: Request, res: Respons
                 $26::text,$27::text,NULL,$28::text,$29::text,$30::text,$31::timestamptz
           WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE request_id = $8)`,
         [
-          key.organization_id, key.workspace_id, key.id, a.user ?? null, e.provider.toLowerCase(), e.model,
+          key.organization_id, key.workspace_id, key.id, key.employee ?? a.user ?? null, e.provider.toLowerCase(), e.model,
           e.endpoint ?? '/chat/completions', `ing:${key.organization_id}:${e.event_id}`, key.cost_center, a.project ?? null,
           costUsd.toFixed(6), (cost?.inputCost ?? 0).toFixed(6), (cost?.outputCost ?? 0).toFixed(6),
           e.input_tokens, e.output_tokens, e.input_tokens + e.output_tokens, e.cache_creation_tokens ?? 0, e.cached_tokens ?? 0,

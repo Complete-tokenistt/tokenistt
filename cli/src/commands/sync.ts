@@ -40,18 +40,20 @@ export function registerSync(program: Command, getCtx: GetCtx): void {
         if (o.disable) return;
       }
       const db = openDatabase(root);
+      const client = ctx.makeClient();
       try {
         if (o.dryRun) {
-          const plan = buildPayload(project, db);
+          const plan = buildPayload(project, db, Date.now(), client.syncDestination);
           ctx.out.line(JSON.stringify(plan.payload, null, 2));
+          if (plan.more) ctx.out.warn('Preview shows the next batch. Run sync and preview again to review the remaining records.');
           return;
         }
         if (!project.config.sync.enabled) throw new UsageError('Sync is off for this repository, so nothing was sent.', 'See what would be sent with --dry-run, and turn it on with --enable.');
-        const client = ctx.makeClient();
         if (!client.hasKey) throw new AuthError('Sync needs a virtual API key.', 'Run `tokenistt login`, or set TOKENISTT_API_KEY.');
         const r = await runSync(project, db, client);
         ctx.out.result(r, () => {
           ctx.out.success(`Sent ${r.sessions} sessions, ${r.memories} memories${r.graph ? ' and the graph summary' : ''}.`);
+          if (r.more) ctx.out.info('More repository records are pending. Run tokenistt sync again to send the next batch.');
           if (r.ledgerEvents) {
             const l = r.ledgerEvents;
             ctx.out.info(`Ledger: ${l.accepted} added, ${l.duplicate} already there, ${l.rejected} rejected, ${l.skippedProxied} skipped because they ran through this gateway, ${l.skippedNoModel} skipped with no model.`);

@@ -1,7 +1,7 @@
 /**
  * Authentication use-cases. No terminal I/O here: commands pass data in and render what comes back.
  *
- * The gateway has no OAuth/device flow or refresh endpoint yet, so credentials are:
+ * Browser authorization obtains an application key. The CLI also supports:
  *   - a dashboard session JWT (expires; `auth status` shows when),
  *   - an operator admin secret + numeric organization id, or
  *   - a virtual key (tktt_live_…) for usage ingestion and `usage/me`.
@@ -95,15 +95,16 @@ export async function login(input: LoginInput, makeClient: (cfg: ResolvedConfig)
     result.credentials.push('api key');
   }
 
+  const apiUrl = input.apiUrl.replace(/\/+$/, '');
   const previous = readProfile(env);
+  const retained = previous?.apiUrl === apiUrl ? previous : undefined;
   const profile: StoredProfile = {
-    apiUrl: input.apiUrl.replace(/\/+$/, ''),
-    // supplied credentials replace stored ones of the same kind; others are kept
-    token: input.token ?? (input.adminSecret ? undefined : previous?.token),
-    adminSecret: input.adminSecret ?? (input.token ? undefined : previous?.adminSecret),
-    organizationId: input.organizationId ?? previous?.organizationId,
-    apiKey: input.apiKey ?? previous?.apiKey,
-    connection: previous?.apiUrl === input.apiUrl.replace(/\/+$/, '') ? previous?.connection : undefined,
+    apiUrl,
+    token: input.token ?? (input.adminSecret ? undefined : retained?.token),
+    adminSecret: input.adminSecret ?? (input.token ? undefined : retained?.adminSecret),
+    organizationId: input.organizationId ?? retained?.organizationId,
+    apiKey: input.apiKey ?? retained?.apiKey,
+    connection: retained?.connection,
   };
   writeProfile(profile, env);
   return result;

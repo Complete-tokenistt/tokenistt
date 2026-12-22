@@ -95,12 +95,9 @@ Tokenistt gateway SDK (`@tokenistt/sdk`, Prompt 3), linked as a local
 every prompt, measures latency, accumulates cost via the SDK's `onUsage`
 callback, and scores `accuracy` (exact/containment) + `quality` (heuristic).
 
-- **Live mode**: set `TOKENISTT_BASE_URL` + `TOKENISTT_API_KEY` (see
-  `.env.example`), or paste them into the "Gateway URL / API key" fields on the
-  page. With both present, the route evaluates for real.
-- **Simulated mode** (default): with no gateway configured, the route returns
-  deterministic aggregate results from `lib/benchmark-data.ts` so the full UX
-  works end-to-end without credentials.
+Upload a CSV with 1–50 prompt and expected-answer pairs, select your models,
+and paste a Tokenistt API key from your organization. The dashboard uses its
+configured `GATEWAY_URL` (or the operator's `TOKENISTT_BASE_URL` override).
 
 > For production scale, move the loop into a real background job (queue + job
 > id + progress polling) instead of a single long request.
