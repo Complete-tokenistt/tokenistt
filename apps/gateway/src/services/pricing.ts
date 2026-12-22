@@ -70,6 +70,11 @@ export const PRICING: Record<string, PricingTier> = {
   'anthropic:claude-2.0': { input: 8.00, output: 24.00 },
   'anthropic:claude-instant': { input: 0.80, output: 2.40 },
   
+  // OpenAI embeddings (input tokens only; no output charge). List prices from OpenAI's pricing page.
+  'openai:text-embedding-3-small': { input: 0.02, output: 0 },
+  'openai:text-embedding-3-large': { input: 0.13, output: 0 },
+  'openai:text-embedding-ada-002': { input: 0.10, output: 0 },
+
   // AWS Bedrock Models (on-demand list prices; Bedrock charges the same per-token rates as the model
   // vendor for these models, so no extra markup is applied)
   'bedrock:claude-3-5-sonnet': { input: 3.00, output: 15.00 },

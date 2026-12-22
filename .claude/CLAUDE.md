@@ -37,6 +37,7 @@ The original Phase 1 scope (cost tracking, budgets, governance, routing, BYOK on
 - Routing rules (`cheapest`, `fastest`, `policy`, `fallback`) with provider failover and a per-provider circuit breaker; BYOK keys (AES-256-GCM) with priority-ordered failover.
 - Providers: OpenAI, Anthropic, Azure OpenAI, AWS Bedrock, Groq, Together, Gemini, Ollama (the last four via the OpenAI-compatible adapter), plus an offline `mock:` provider (`MOCK_PROVIDER=1`).
 - Response cache, prompt whitespace compression, batch endpoint, `GET /v1/logs`, `/metrics`, OpenAPI 3.1 at `/v1/openapi.json`, CSV export.
+- Runaway agent breaker (`apps/gateway/src/services/breaker/`): per-run loop and limit detection, `off` / `alert_only` (default) / `enforce`, resume and kill, `/v1/admin/breaker/*`, dashboard **Agent runs**, `tokenistt breaker`, `npm run demo` (see `docs/DEMO.md`). Calibrated on simulated traffic only; real Claude Code tested against a fake upstream only.
 - Attribution headers (`x-tokenistt-{team,project,repo,ticket,sprint,feature,customer,employee,environment}`) and **connectors** (GitHub, Jira, Slack, Linear, GA4, Salesforce, CI/CD, signed webhooks; SSRF-guarded) that turn IDs into names.
 - Dashboard (Next.js 15 / React 19): overview, usage, request history, alerts, shadow AI, budgets, governance, approvals, providers & keys, routing, connectors, audit log, cost attribution, cost centers, chargebacks, unit economics, reconciliation, forecasting, model comparison, team, settings. ROI / board reports / benchmark / simulator are hidden behind `NEXT_PUBLIC_EXPERIMENTAL=1`.
 - Also in the repo: `apps/mcp-server` (MCP tools for agents), `packages/sdk-ts`, `packages/sdk-python`, `packages/shadow-ai-scanner`, `packages/credential-manager`, `packages/finops-middleware`.
@@ -71,7 +72,7 @@ The original Phase 1 scope (cost tracking, budgets, governance, routing, BYOK on
 | Layer | Choice | Notes |
 |---|---|---|
 | Gateway/proxy | Node.js 20+ + TypeScript, Express 5 | Streaming passthrough; `apps/gateway` (ESM, `tsx` for dev/test, `tsc` build) |
-| Database | PostgreSQL 16, single instance | SQL migrations in `packages/db/drizzle/*.sql` (currently 0000–0013), run via `npm run migrate`. Don't hand-`ALTER TABLE` |
+| Database | PostgreSQL 16, single instance | SQL migrations in `packages/db/drizzle/*.sql` (currently 0000–0016; 0015 arrives with the Anthropic catalog change), run via `npm run migrate`. Don't hand-`ALTER TABLE` |
 | Cache / limits | Redis 7 | Rate limiting, key cache, budget reservation; optional at runtime |
 | Dashboard | Next.js 15 + React 19 | Talks to the gateway through a session-checked proxy (`app/api/gateway/[...path]`) |
 | Auth | Virtual API keys per workspace (customers); JWT sessions (dashboard) | `AUTH_MODE=open` (default locally, no login) or `jwt`. `JWT_SECRET` must match in dashboard and gateway |
