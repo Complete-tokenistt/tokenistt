@@ -1,5 +1,4 @@
 import { Redis } from 'ioredis';
-import { AuthContext } from '../db/auth.js';
 
 let redisClient: Redis | null = null;
 let isConnected = false;
@@ -16,14 +15,17 @@ export function getRedisClient(): Redis | null {
         // budget reservation until the next restart. While disconnected, getRedisClient() returns null and
         // callers fall back to the database.
         retryStrategy: (times) => {
-          if (times === 4) {
-            console.warn('[Redis] Connection failed. Falling back to direct database; will keep retrying.');
+          // A required Redis service may restart after the gateway has started. Keep reconnecting
+          // so the readiness probe can recover without an operator restarting the gateway.
+          if (times > 3 && process.env.REDIS_REQUIRED !== 'true') {
+            console.warn('[Redis] Connection failed. Falling back to direct database.');
+            return null; // Stop retrying
           }
-          return Math.min(times * 200, 5000);
+          return Math.min(times * 100, 5000);
         }
       });
       
-      redisClient.on('connect', () => {
+      redisClient.on('ready', () => {
         isConnected = true;
         console.log('[Redis] Connected successfully.');
       });
@@ -47,80 +49,6 @@ export function getRedisClient(): Redis | null {
   }
   
   return isConnected ? redisClient : null;
-}
-
-// Custom JSON serialization supporting BigInt
-function serializeContext(context: AuthContext): string {
-  return JSON.stringify(context, (key, value) => {
-    if (typeof value === 'bigint') {
-      return { __type: 'bigint', value: value.toString() };
-    }
-    return value;
-  });
-}
-
-function deserializeContext(json: string): AuthContext {
-  return JSON.parse(json, (key, value) => {
-    if (value && typeof value === 'object' && value.__type === 'bigint') {
-      return BigInt(value.value);
-    }
-    return value;
-  });
-}
-
-const KEY_PREFIX = 'gateway:vk:';
-const DEFAULT_TTL_SECONDS = 300; // 5 minutes
-
-/**
- * Attempt to retrieve virtual key context from Redis cache.
- */
-export async function getCachedVirtualKey(token: string): Promise<AuthContext | null> {
-  const client = getRedisClient();
-  if (!client) return null;
-  
-  try {
-    const cached = await client.get(`${KEY_PREFIX}${token}`);
-    if (cached) {
-      return deserializeContext(cached);
-    }
-  } catch (err: any) {
-    console.error('[Redis] Cache get error:', err.message);
-  }
-  
-  return null;
-}
-
-/**
- * Cache virtual key context in Redis.
- */
-export async function setCachedVirtualKey(
-  token: string,
-  context: AuthContext,
-  ttlSeconds = DEFAULT_TTL_SECONDS
-): Promise<void> {
-  const client = getRedisClient();
-  if (!client) return;
-  
-  try {
-    const serialized = serializeContext(context);
-    await client.setex(`${KEY_PREFIX}${token}`, ttlSeconds, serialized);
-  } catch (err: any) {
-    console.error('[Redis] Cache set error:', err.message);
-  }
-}
-
-/**
- * Invalidate a virtual key in the Redis cache.
- */
-export async function invalidateCachedVirtualKey(token: string): Promise<void> {
-  const client = getRedisClient();
-  if (!client) return;
-  
-  try {
-    await client.del(`${KEY_PREFIX}${token}`);
-  } catch (err: any) {
-    console.error('[Redis] Cache delete error:', err.message);
-  }
 }
 
 const RATE_LIMIT_PREFIX = 'gateway:ratelimit:';
@@ -188,49 +116,7 @@ export async function checkRateLimit(
   }
 }
 
-export const INCREMENT_BUDGET_SCRIPT = `
-local key = KEYS[1]
-local amount = tonumber(ARGV[1])
-local default_ttl = tonumber(ARGV[2])
-local cached = redis.call('GET', key)
-if not cached then return nil end
-local ctx = cjson.decode(cached)
-local current = tonumber(ctx['budgetUsedUsd']) or 0
-ctx['budgetUsedUsd'] = current + amount
-local ttl = redis.call('TTL', key)
-if ttl < 0 then ttl = default_ttl end
-redis.call('SETEX', key, ttl, cjson.encode(ctx))
-return tostring(ctx['budgetUsedUsd'])
-`;
-
-/**
- * Increment the budgetUsedUsd for a cached virtual key context atomically.
- */
-export async function incrementCachedBudget(
-  token: string,
-  amount: number
-): Promise<number | null> {
-  const client = getRedisClient();
-  if (!client) return null;
-  
-  try {
-    const key = `${KEY_PREFIX}${token}`;
-    const result = await client.eval(
-      INCREMENT_BUDGET_SCRIPT,
-      1,
-      key,
-      amount.toString(),
-      DEFAULT_TTL_SECONDS.toString()
-    ) as string | null;
-
-    return result ? parseFloat(result) : null;
-  } catch (err: any) {
-    console.error('[Redis] Increment cached budget error:', err.message);
-    return null;
-  }
-}
-
-const BUDGET_RESERVE_PREFIX = 'gateway:budget_reserve:';
+const BUDGET_RESERVE_PREFIX = 'gateway:budget_reserve:v2:';
 
 export interface BudgetReservationResult {
   allowed: boolean;
@@ -250,7 +136,7 @@ export interface BudgetReservationResult {
  * If current + estimated > cap, rolls back and returns allowed: false.
  */
 export async function atomicBudgetReserve(
-  rawToken: string,
+  keyId: string,
   estimatedCostUsd: number,
   budgetCapUsd: number,
   period: 'daily' | 'monthly' | 'none',
@@ -277,7 +163,7 @@ export async function atomicBudgetReserve(
     ? new Date().toISOString().slice(0, 10)
     : new Date().toISOString().slice(0, 7);
 
-  const key = `${BUDGET_RESERVE_PREFIX}${rawToken}:${periodKey}`;
+  const key = `${BUDGET_RESERVE_PREFIX}${keyId}:${periodKey}`;
   const ttlSeconds = period === 'daily' ? 86400 : 2678400; // 1 day or 31 days
 
   // Atomic Lua script:
@@ -338,7 +224,7 @@ export async function atomicBudgetReserve(
  * Adjusts budget reservation once actual cost is determined.
  */
 export async function adjustBudgetReservation(
-  rawToken: string,
+  keyId: string,
   estimatedCostUsd: number,
   actualCostUsd: number,
   period: 'daily' | 'monthly' | 'none'
@@ -353,7 +239,7 @@ export async function adjustBudgetReservation(
     ? new Date().toISOString().slice(0, 10)
     : new Date().toISOString().slice(0, 7);
 
-  const key = `${BUDGET_RESERVE_PREFIX}${rawToken}:${periodKey}`;
+  const key = `${BUDGET_RESERVE_PREFIX}${keyId}:${periodKey}`;
 
   try {
     await client.incrbyfloat(key, delta);

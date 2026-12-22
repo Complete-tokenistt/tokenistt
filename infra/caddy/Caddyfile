@@ -4,9 +4,15 @@
 {$DOMAIN:localhost} {
 	encode zstd gzip
 
-	# Gateway API for developers' tools and SDKs. /metrics and /v1/admin are deliberately NOT exposed here:
-	# admin calls from the dashboard go over the internal Docker network.
-	@gateway path /v1/chat/completions /v1/batch/chat/completions /v1/models /v1/ingest/* /v1/sync /v1/logs /v1/usage/* /health /ready
+	# The operator admin secret is for the private network only. Requests that carry it are refused here, so
+	# only signed-in management tokens (dashboard and CLI) reach /v1/admin from outside.
+	@operator_secret header X-Admin-Secret *
+	handle @operator_secret {
+		respond "Operator admin secret is not accepted on the public address." 403
+	}
+
+	# Gateway API for developers' tools, SDKs and the CLI. /metrics is deliberately NOT exposed here.
+	@gateway path /v1/chat/completions /v1/batch/chat/completions /v1/models /v1/model-connections /v1/openapi* /v1/ingest/* /v1/sync /v1/logs* /v1/usage/* /v1/admin/* /health /ready
 	handle @gateway {
 		reverse_proxy gateway:3000
 	}

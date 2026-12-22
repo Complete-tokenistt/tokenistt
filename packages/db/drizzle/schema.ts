@@ -106,6 +106,8 @@ export const virtualKeys = pgTable('virtual_keys', {
   metadata: jsonb('metadata').notNull().default({}),
 }, (t) => ({
   orgStatusIdx: index('ix_vk_org_status').on(t.organizationId, t.status),
+  keyHashIdx: index('ix_vk_key_hash').on(t.keyHash),
+  keyPrefixIdx: index('ix_vk_key_prefix').on(t.keyPrefix),
 }));
 
 // ---------------------------------------------------------------------------

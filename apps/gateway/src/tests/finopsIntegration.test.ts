@@ -82,7 +82,7 @@ describe('Phase 5 — End-to-End FinOps Integration & Lifecycle Pipeline', () =>
       rateLimitPerMinute: 60,
       budgetReservation: {
         estimated: 0.02,
-        token: 'tktt_live_e2e_88',
+        keyId: '88',
         period: 'monthly',
       },
     };

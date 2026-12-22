@@ -84,6 +84,6 @@ export async function resolveAttribution(
     sprint: header(headers, 'sprint'),
     feature: header(headers, 'feature'),
     customer: header(headers, 'customer'),
-    employee: header(headers, 'employee'),
+    employee: auth.employee ?? header(headers, 'employee'),
   };
 }

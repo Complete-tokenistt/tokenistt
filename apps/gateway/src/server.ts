@@ -15,6 +15,7 @@
 import helmet from 'helmet';
 import cors from 'cors';
 import express, { Request, Response, NextFunction } from 'express';
+import rateLimit from 'express-rate-limit';
 import { config }                                   from 'dotenv';
 import { existsSync }                               from 'fs';
 import { timingSafeEqual }                          from 'node:crypto';
@@ -35,14 +36,16 @@ import {
 }                                                   from './db/auth.js';
 import { logTransaction }                           from './db/transactionLogger.js';
 import { checkDbConnection, closePool, getPool }    from './db/pool.js';
-import { waitForRedis, getRedisClient }              from './services/redis.js';
+import { getRedisClient, waitForRedis }             from './services/redis.js';
 import { startAuditDrainScheduler, stopAuditDrainScheduler } from './services/auditLogger.js';
 import { handleStreamingCompletion, streamsNatively, writeSyntheticStream } from './services/streaming.js';
-import { checkPolicies }                            from './db/policies.js';
+import { checkPolicies, migratePolicies }           from './db/policies.js';
 import { enforceBudgets }                          from './services/budgetEngine.js';
 import { resolveAttribution }                      from './services/workspaceResolver.js';
 import { resolveRoute }                            from './services/routingEngine.js';
 import { resolveKeys }                             from './services/byok.js';
+import { hashToken }                               from './services/keyManager.js';
+import { modelConnections }                        from './services/modelConnections.js';
 import { compressMessages }                        from './services/promptCompression.js';
 import { isCacheable, cacheKey, getCached, putCached } from './services/responseCache.js';
 import { checkAndSendBudgetAlert }                 from './services/alerting.js';
@@ -76,6 +79,7 @@ if (existsSync('.env')) config();
 validateSecrets();
 
 const app = express();
+let startupComplete = false;
 app.disable('x-powered-by');
 // Behind a reverse proxy (Caddy/nginx/ALB) set TRUST_PROXY (e.g. 1, or a CIDR list) so rate limits and
 // logs see the real client IP instead of the proxy's.
@@ -198,6 +202,8 @@ const gateway = new GatewayService(
 );
 
 const router = new SmartRouter(gateway);
+// Only connections registered at startup are shared. A tenant's BYOK adapter may be initialized later.
+const sharedModelProviders = gateway.getAvailableProviders();
 
 // ---------------------------------------------------------------------------
 // Middleware
@@ -212,33 +218,25 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 // Routes
 // ---------------------------------------------------------------------------
 
-// /health: liveness plus database reachability. Returns 503 when a configured database is down,
-// so container healthchecks and load balancers see the real state.
+// /health: liveness. Reports database reachability as `degraded` but stays 200, because the gateway fails open
+// and queues usage while Postgres is down. Use /ready to take an instance out of rotation.
 app.get('/health', async (_req: Request, res: Response) => {
   const dbConnected = process.env.DATABASE_URL
-    ? await checkDbConnection().catch(() => false)
+    ? await checkDbConnection()
     : null;
-  const healthy = dbConnected !== false;
-
-  res.status(healthy ? 200 : 503).json({
-    status:    healthy ? 'healthy' : 'unhealthy',
+  res.json({
+    status:    dbConnected === false ? 'degraded' : 'healthy',
     timestamp: new Date().toISOString(),
     providers: gateway.getAvailableProviders(),
     database:  dbConnected === null ? 'not configured (open mode)' : dbConnected ? 'connected' : 'unreachable',
   });
 });
 
-// /ready: can this instance take traffic right now? Also requires Redis when REDIS_REQUIRED=true.
 app.get('/ready', async (_req: Request, res: Response) => {
-  const dbOk = process.env.DATABASE_URL ? await checkDbConnection().catch(() => false) : true;
-  const redisRequired = process.env.REDIS_REQUIRED === 'true';
-  const redisOk = !redisRequired || getRedisClient() !== null;
-  const ready = dbOk && redisOk;
-  res.status(ready ? 200 : 503).json({
-    status:   ready ? 'ready' : 'not_ready',
-    database: dbOk ? 'ok' : 'unreachable',
-    redis:    redisRequired ? (redisOk ? 'ok' : 'unreachable') : 'optional',
-  });
+  const database = process.env.DATABASE_URL ? await checkDbConnection() : null;
+  const redis = process.env.REDIS_REQUIRED === 'true' ? getRedisClient()?.status === 'ready' : null;
+  const ready = startupComplete && database !== false && redis !== false;
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready', database, redis });
 });
 
 app.get('/v1/models', (_req: Request, res: Response) => {
@@ -253,6 +251,38 @@ app.get('/v1/models', (_req: Request, res: Response) => {
     })),
   );
   res.json({ object: 'list', data });
+});
+
+const modelDiscoveryLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: { type: 'rate_limit_error', message: 'Too many model discovery requests. Try again in a minute.' } },
+});
+
+app.get('/v1/model-connections', modelDiscoveryLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const bearer = req.headers.authorization?.match(/^Bearer (tktt_\S+)$/);
+    if (!bearer) throw new AuthError('A Tokenistt virtual API key is required.', 401);
+    if (!process.env.DATABASE_URL) throw new AuthError('Database is not configured.', 503);
+    const { rows: [key] } = await getPool().query<{ allowed_providers: string[] | null; byok: string[] }>(
+      `SELECT vk.allowed_providers, ARRAY(
+         SELECT DISTINCT pk.provider FROM provider_keys pk
+          WHERE pk.organization_id = vk.organization_id AND pk.status <> 'disabled'
+            AND (pk.workspace_id IS NULL OR pk.workspace_id = vk.workspace_id)
+       ) AS byok FROM virtual_keys vk
+       WHERE vk.key_hash = $1 AND vk.status = 'active' AND (vk.expires_at IS NULL OR vk.expires_at > now())`,
+      [hashToken(bearer[1]!)],
+    );
+    if (!key) throw new AuthError('Invalid, expired, or revoked Tokenistt virtual API key.', 401);
+    const providers = [...new Set([...sharedModelProviders, ...key.byok])]
+      .filter((provider) => !key.allowed_providers?.length || key.allowed_providers.includes(provider));
+    res.json(await modelConnections(providers));
+  } catch (error) {
+    next(error);
+  }
 });
 
 // ── Main chat completions endpoint ──────────────────────────────────────────
@@ -704,7 +734,11 @@ const server = app.listen(PORT, async () => {
   }
 
   if (process.env.DATABASE_URL) {
-    await checkDbConnection();
+    if (!(await checkDbConnection())) {
+      console.error('[FATAL] Configured Postgres is unreachable during startup.');
+      process.exit(1);
+    }
+    await migratePolicies();
     await loadPricingFromDb();
     await ensurePartitionsAhead(3);
     startPartitionMaintenanceScheduler();
@@ -718,6 +752,7 @@ const server = app.listen(PORT, async () => {
       '           Set DATABASE_URL to enable auth + transaction logging.'
     );
   }
+  startupComplete = true;
 });
 
 // ---------------------------------------------------------------------------
@@ -725,6 +760,7 @@ const server = app.listen(PORT, async () => {
 // ---------------------------------------------------------------------------
 
 async function shutdown(signal: string) {
+  startupComplete = false;
   console.log(`\n${signal} received — shutting down gracefully...`);
   // Don't hang forever on keep-alive or long streaming connections.
   const forceMs = Number(process.env.SHUTDOWN_TIMEOUT_MS) || 15000;

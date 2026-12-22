@@ -13,19 +13,6 @@ export async function GET(req: NextRequest) {
 
   try {
     const pool = getPool();
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS teams (
-        id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-        public_id       uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-        organization_id bigint NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-        name            text NOT NULL,
-        slug            text NOT NULL,
-        cost_center     text,
-        created_at      timestamptz NOT NULL DEFAULT now(),
-        UNIQUE (organization_id, slug)
-      );
-    `);
-
     const { rows } = await pool.query(
       `SELECT 
         tm.id::text,
@@ -35,10 +22,12 @@ export async function GET(req: NextRequest) {
         tm.cost_center,
         tm.created_at,
         COALESCE((
-          SELECT COUNT(*)::int FROM projects p WHERE p.team_id = tm.id
+          SELECT COUNT(*)::int FROM projects p
+          WHERE p.team_id = tm.id AND p.organization_id = tm.organization_id
         ), 0) AS active_projects,
         COALESCE((
-          SELECT SUM(t.cost_usd)::float FROM transactions t WHERE t.team_id = tm.id
+          SELECT SUM(t.cost_usd)::float FROM transactions t
+          WHERE t.team_id = tm.id AND t.organization_id = tm.organization_id
         ), 0.0) AS total_spend
        FROM teams tm
        WHERE tm.organization_id = $1
@@ -68,13 +57,7 @@ export async function POST(req: NextRequest) {
 
     const slug = body.slug || name.toLowerCase().replace(/[^a-z0-9]/g, '-').slice(0, 32);
 
-    const dbUp = await isDbAvailable();
-    if (!dbUp) {
-      return NextResponse.json({
-        success: true,
-        team: { id: Date.now().toString(), name, slug, cost_center: cost_center || 'default' },
-      });
-    }
+    if (!(await isDbAvailable())) return dbUnavailable();
 
     const pool = getPool();
     const { rows } = await pool.query(

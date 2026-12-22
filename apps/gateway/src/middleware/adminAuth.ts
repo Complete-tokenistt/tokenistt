@@ -46,6 +46,7 @@ export const PERMISSIONS: Record<Permission, Role[]> = {
 export interface Principal {
   actor: string;
   role: Role;
+  userPublicId?: string;
   /** Internal organization id the principal is locked to; null for operator (secret) access. */
   organizationId: string | null;
 }
@@ -128,7 +129,7 @@ export async function adminAuth(req: Request, res: Response, next: NextFunction)
     if (!claims) return void deny(res, 401, 'Invalid or expired token.');
     const organizationId = await resolveOrgId(String(claims.orgId));
     if (!organizationId) return void deny(res, 401, 'Token organization not found.');
-    req.principal = { actor: claims.email || claims.sub, role: claims.role, organizationId };
+    req.principal = { actor: claims.email || claims.sub, role: claims.role, organizationId, userPublicId: claims.sub };
     return next();
   }
 
