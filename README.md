@@ -16,7 +16,7 @@ approvals, cost-aware routing and an audit trail. **Self-hosted. Open source (Ap
 ![Postgres](https://img.shields.io/badge/Postgres-16-4169E1?logo=postgresql&logoColor=white)
 ![Docker](https://img.shields.io/badge/docker%20compose-ready-2496ED?logo=docker&logoColor=white)
 
-[Quick start](#-quick-start) · **[User guide](docs/GUIDE.md)** · [SDKs](#-sdks) · [Editors & agents](#-editors--ai-agents) · [Features](#-what-it-does) · [Runaway breaker](#-runaway-agent-breaker) · [Testing](docs/TESTING.md) · [Architecture](#-architecture) · [Known gaps](#-known-gaps)
+[Quick start](#-quick-start) · **[User guide](docs/GUIDE.md)** · [Troubleshooting](docs/TROUBLESHOOTING.md) · [SDKs](#-sdks) · [Editors & agents](#-editors--ai-agents) · [Features](#-what-it-does) · [Runaway breaker](#-runaway-agent-breaker) · [Testing](docs/TESTING.md) · [Architecture](#-architecture) · [Known gaps](#-known-gaps)
 
 </div>
 
@@ -53,7 +53,7 @@ Set `GATEWAY_PORT` and `DASHBOARD_PORT` if the default ports are occupied. Postg
 network. See the [deployment guide](docs/DEPLOYMENT.md) for the TLS profile, project isolation, backups, upgrades, retention and rollback.
 
 **Next:** the **[User guide](docs/GUIDE.md)** walks through real traffic, budgets, policies and approvals, routing, provider keys,
-attribution, MCP, hardening for non-local use, and troubleshooting.
+attribution, MCP, and hardening for non-local use. Hit an error? See **[Troubleshooting](docs/TROUBLESHOOTING.md)**.
 
 ---
 

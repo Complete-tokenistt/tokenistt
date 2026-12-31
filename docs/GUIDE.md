@@ -330,6 +330,8 @@ See "Known gaps" in the [README](../README.md).
 
 ## 12. Troubleshooting
 
+For deeper diagnostics (exact HTTP statuses, response shapes, headers, and fixes), see **[docs/TROUBLESHOOTING.md](TROUBLESHOOTING.md)**.
+
 | Symptom | Likely cause and fix |
 |---|---|
 | `401 auth_failed` | Key is missing, mistyped or revoked. Tokens are shown once; create a new one. Send it as `Authorization: Bearer tktt_live_…`. |
