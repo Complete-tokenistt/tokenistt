@@ -2,6 +2,7 @@
 import { dbUnavailable } from '@/lib/db-unavailable';
 import { getPool } from '@/lib/db';
 import { getSessionFromRequest, unauthorizedResponse } from '@/lib/auth';
+import { requireOrgSpend } from "@/lib/spend-scope";
 import { MODEL_LABELS } from '@/lib/format';
 import type { MemberModelUsage, ModelTier, TeamView } from '@/lib/types';
 
@@ -15,6 +16,8 @@ function inferTier(model: string): ModelTier {
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
+  const orgOnly = requireOrgSpend(session);
+  if (orgOnly) return orgOnly;
   if (!process.env.DATABASE_URL) return dbUnavailable();
 
   const query = req.nextUrl.searchParams;

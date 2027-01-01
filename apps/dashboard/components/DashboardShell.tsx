@@ -11,6 +11,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_GROUPS, SECTION_META } from "@/lib/navConfig";
+import { can, type Role } from "@/lib/rbac";
 import Tour from "@/components/Tour";
 import { buildTourSteps } from "@/lib/tourSteps";
 import { IconBell, IconHelp, IconMoon, IconRocket, IconSearch, IconSun } from "@/components/icons";
@@ -199,7 +200,10 @@ export default function DashboardShell({ children }: { children: ReactNode }) {
         <div className="dash-body">
           <aside className={`dash-sidebar${mobileNavOpen ? " open" : ""}`}>
             <div className="dash-sidebar-scroll">
-              {NAV_GROUPS.map((group) => (
+              {NAV_GROUPS
+                .map((g) => ({ ...g, items: g.items.filter((i) => !i.permission || (user && can(user.role as Role, i.permission))) }))
+                .filter((g) => g.items.length > 0)
+                .map((group) => (
                 <div className="dash-nav-group" key={group.label} data-tour={`tour-group-${group.label}`}>
                   <div className="mono dash-nav-label">{group.label}</div>
                   {group.items.map((item) => {

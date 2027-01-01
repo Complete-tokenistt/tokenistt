@@ -16,11 +16,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { getPool } from "@/lib/db";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { requireOrgSpend } from "@/lib/spend-scope";
 import type { CostCenterRow, CostCenterStatus } from "@/lib/types";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
+  const orgOnly = requireOrgSpend(session);
+  if (orgOnly) return orgOnly;
 
   if (!process.env.DATABASE_URL) return dbUnavailable();
 

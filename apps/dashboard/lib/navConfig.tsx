@@ -5,8 +5,11 @@ import {
   IconTarget, IconColumns, IconChart, IconFlask, IconPresentation, IconUsers, IconGear,
 } from "@/components/icons";
 
+import type { Permission } from "@/lib/rbac";
+
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
-export type NavItem = { href: string; label: string; icon: Icon };
+/** `permission`: hide the item from roles that lack it (the page's API enforces it too). */
+export type NavItem = { href: string; label: string; icon: Icon; permission?: Permission };
 export type NavGroup = { label: string; items: NavItem[] };
 
 // href -> existing, DB/API-backed page (governance, providers, cost-centers,
@@ -21,7 +24,7 @@ const ALL_NAV_GROUPS: NavGroup[] = [
       { href: "/agent-activity", label: "Agent activity", icon: IconList },
       { href: "/requests", label: "Request history", icon: IconList },
       { href: "/alerts", label: "Alerts", icon: IconBell },
-      { href: "/shadow-ai", label: "Shadow AI", icon: IconBell },
+      { href: "/shadow-ai", label: "Shadow AI", icon: IconBell, permission: "spend:read_all" },
     ],
   },
   {
@@ -41,29 +44,29 @@ const ALL_NAV_GROUPS: NavGroup[] = [
   {
     label: "Value",
     items: [
-      { href: "/cost-attribution", label: "Cost Attribution", icon: IconTag },
-      { href: "/cost-centers", label: "Cost Centers", icon: IconDatabase },
-      { href: "/chargebacks", label: "Chargebacks", icon: IconReceipt },
-      { href: "/customer-economics", label: "Customer Economics", icon: IconUsers },
-      { href: "/unit-economics", label: "Unit Economics", icon: IconRuler },
-      { href: "/reconciliation", label: "Reconciliation", icon: IconPuzzle },
+      { href: "/cost-attribution", label: "Cost Attribution", icon: IconTag, permission: "spend:read_all" },
+      { href: "/cost-centers", label: "Cost Centers", icon: IconDatabase, permission: "spend:read_all" },
+      { href: "/chargebacks", label: "Chargebacks", icon: IconReceipt, permission: "spend:read_all" },
+      { href: "/customer-economics", label: "Customer Economics", icon: IconUsers, permission: "spend:read_all" },
+      { href: "/unit-economics", label: "Unit Economics", icon: IconRuler, permission: "spend:read_all" },
+      { href: "/reconciliation", label: "Reconciliation", icon: IconPuzzle, permission: "spend:read_all" },
     ],
   },
   {
     label: "Plan",
     items: [
-      { href: "/forecasting", label: "Forecasting", icon: IconTrendingUp },
-      { href: "/roi", label: "ROI Dashboard", icon: IconTarget },
+      { href: "/forecasting", label: "Forecasting", icon: IconTrendingUp, permission: "spend:read_all" },
+      { href: "/roi", label: "ROI Dashboard", icon: IconTarget, permission: "spend:read_all" },
       { href: "/model-comparison", label: "Model Comparison", icon: IconColumns },
       { href: "/benchmark", label: "Benchmarking", icon: IconChart },
       { href: "/simulator", label: "Simulator", icon: IconFlask },
-      { href: "/board-reports", label: "Board Reports", icon: IconPresentation },
+      { href: "/board-reports", label: "Board Reports", icon: IconPresentation, permission: "spend:read_all" },
     ],
   },
   {
     label: "Workspace",
     items: [
-      { href: "/team", label: "Team", icon: IconUsers },
+      { href: "/team", label: "Team", icon: IconUsers, permission: "spend:read_all" },
       { href: "/settings", label: "Settings", icon: IconGear },
     ],
   },

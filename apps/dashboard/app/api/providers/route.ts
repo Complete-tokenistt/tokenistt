@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { getPool } from "@/lib/db";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { viewerParam, visibleKeySql } from "@/lib/spend-scope";
 import { PROVIDER_COLORS, PROVIDER_LABELS } from "@/lib/format";
 import type { Provider } from "@/lib/types";
 
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest) {
         WHERE  organization_id = $1
           AND  status = 'success'
           AND  created_at >= date_trunc('month', now())
-      `, [orgId]),
+          AND  ${visibleKeySql('virtual_key_id', 2)}
+      `, [orgId, viewerParam(session)]),
       // 2. Spend grouped by provider
       pool.query<{ provider: string; spend: string }>(`
         SELECT provider,
@@ -44,9 +46,10 @@ export async function GET(req: NextRequest) {
         WHERE  organization_id = $1
           AND  status = 'success'
           AND  created_at >= date_trunc('month', now())
+          AND  ${visibleKeySql('virtual_key_id', 2)}
         GROUP  BY provider
         ORDER  BY SUM(cost_usd) DESC
-      `, [orgId]),
+      `, [orgId, viewerParam(session)]),
     ]);
 
     const totalSpend = parseFloat(totalRes.rows[0]?.total || "0");

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPool, isDbAvailable } from '@/lib/db';
 import { dbUnavailable } from '@/lib/db-unavailable';
 import { getSessionFromRequest, unauthorizedResponse } from '@/lib/auth';
+import { viewerParam, visibleKeySql } from "@/lib/spend-scope";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -52,8 +53,9 @@ export async function GET(req: NextRequest) {
     }
 
     const conditions: string[] = ['t.organization_id = $1', "t.status = 'success'"];
-    const params: any[] = [session.orgId];
-    let pIdx = 2;
+    const params: any[] = [session.orgId, viewerParam(session)];
+    conditions.push(visibleKeySql('t.virtual_key_id', 2));
+    let pIdx = 3;
 
     if (startDate && endDate) {
       conditions.push(`t.created_at >= $${pIdx}::timestamptz AND t.created_at <= $${pIdx + 1}::timestamptz`);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getPool, isDbAvailable } from '@/lib/db';
 import { dbUnavailable } from '@/lib/db-unavailable';
 import { getSessionFromRequest, unauthorizedResponse } from '@/lib/auth';
+import { requireOrgSpend } from "@/lib/spend-scope";
 
 interface DailyPoint {
   date: string;
@@ -55,6 +56,8 @@ function calculateLinearRegression(data: DailyPoint[], totalDaysInMonth: number)
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
+  const orgOnly = requireOrgSpend(session);
+  if (orgOnly) return orgOnly;
 
   const dbUp = await isDbAvailable();
   if (!dbUp) return dbUnavailable();

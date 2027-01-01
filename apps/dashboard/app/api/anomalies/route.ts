@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getPool, isDbAvailable } from "@/lib/db";
 import { dbUnavailable } from "@/lib/db-unavailable";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { requireOrgSpend } from "@/lib/spend-scope";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
   if (!session) return unauthorizedResponse();
+  const orgOnly = requireOrgSpend(session);
+  if (orgOnly) return orgOnly;
 
   const url = new URL(req.url);
   const period = url.searchParams.get("period") || "7d";

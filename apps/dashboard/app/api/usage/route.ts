@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPool, isDbAvailable } from "@/lib/db";
 import { getSessionFromRequest, unauthorizedResponse } from "@/lib/auth";
+import { viewerParam, visibleKeySql } from "@/lib/spend-scope";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -29,8 +30,9 @@ export async function GET(req: NextRequest) {
       "organization_id = $1",
       `created_at >= now() - interval ${interval}`,
     ];
-    const params: any[] = [session.orgId];
-    let pIdx = 2;
+    const params: any[] = [session.orgId, viewerParam(session)];
+    conditions.push(visibleKeySql("virtual_key_id", 2));
+    let pIdx = 3;
 
     if (team && team !== "all") {
       conditions.push(`cost_center = $${pIdx}`);
