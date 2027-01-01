@@ -7,7 +7,7 @@
  */
 import { Router, Request, Response } from 'express';
 import { getPool } from '../db/pool.js';
-import { adminAuth, requirePermission, orgScope, type Permission } from '../middleware/adminAuth.js';
+import { adminAuth, requirePermission, orgScope, spendScope, type Permission } from '../middleware/adminAuth.js';
 import { logAdminAction } from '../services/auditLogger.js';
 import { generateVirtualKey } from '../services/keyManager.js';
 import { addProviderKey, WorkspaceNotFoundError } from '../services/byok.js';
@@ -73,6 +73,21 @@ function stripFlag(v: any) {
 }
 
 const pool = () => getPool();
+
+/**
+ * Spend visibility as one bound parameter: NULL for organization-wide readers, otherwise the caller's
+ * user id ('' when the token names no user, which matches no key).
+ */
+const viewerParam = (req: Request): string | null => {
+  const scope = spendScope(req.principal!);
+  return scope.kind === 'organization' ? null : scope.userPublicId ?? '';
+};
+/** SQL predicate: `keyIdCol` is a virtual key the viewer bound at parameter n owns or created (any key when NULL). */
+const visibleKey = (keyIdCol: string, n: number) =>
+  `($${n}::text IS NULL OR ${keyIdCol} IN (
+     SELECT vk_s.id FROM virtual_keys vk_s
+       JOIN users u_s ON u_s.id IN (vk_s.owner_user_id, vk_s.created_by) AND u_s.organization_id = vk_s.organization_id
+      WHERE u_s.public_id::text = $${n}))`;
 const pid = (req: Request): string => String(req.params.id);
 const audit = (req: Request, org: string, action: string, entityType: string, entityId: string | undefined, before: unknown, after: unknown) =>
   logAdminAction({
@@ -536,12 +551,12 @@ managementRouter.post('/keys', ...endpoint('keys:write', async (req, org) => {
   return created({ ...rows[0], token: keyInfo.rawToken });
 }));
 
-managementRouter.get('/keys', ...endpoint('spend:read', async (_req, org) =>
+managementRouter.get('/keys', ...endpoint('spend:read', async (req, org) =>
   (await pool().query(
     // last_used_at on the row is not maintained on the hot path; derive it from the ledger instead.
     `SELECT vk.public_id::text AS id, vk.name, vk.key_prefix, vk.status, vk.budget_cap_usd::text, vk.budget_period, vk.allowed_providers,
             (SELECT max(t.created_at) FROM transactions t WHERE t.virtual_key_id = vk.id AND t.organization_id = vk.organization_id) AS last_used_at, vk.created_at, vk.revoked_at
-       FROM virtual_keys vk WHERE vk.organization_id = $1 ORDER BY vk.created_at DESC`, [org])).rows));
+       FROM virtual_keys vk WHERE vk.organization_id = $1 AND ${visibleKey('vk.id', 2)} ORDER BY vk.created_at DESC`, [org, viewerParam(req)])).rows));
 
 // Revoke (never hard-delete: the key's history stays attributable).
 managementRouter.delete('/keys/:id', ...endpoint('keys:write', async (req, org) => {
@@ -589,7 +604,7 @@ managementRouter.delete('/connectors/:id', ...endpoint('connectors:write', async
   return { deleted: true };
 }));
 
-managementRouter.get('/attribution', ...endpoint('spend:read', async (req, org) => {
+managementRouter.get('/attribution', ...endpoint('spend:read_all', async (req, org) => {
   const dim = req.query.dimension ? String(req.query.dimension) : null;
   return (await pool().query(
     `SELECT dimension, value, label, cost_usd::text, total_tokens::text, requests::text, first_seen, last_seen
@@ -602,7 +617,8 @@ managementRouter.get('/attribution', ...endpoint('spend:read', async (req, org) 
 managementRouter.get('/whoami', ...endpoint('spend:read', async (req, org) => {
   const { rows } = await pool().query(`SELECT public_id::text AS id, name, slug FROM organizations WHERE id = $1`, [org]);
   notFound(rows[0], 'Organization');
-  return { actor: req.principal!.actor, role: req.principal!.role, operator: req.principal!.organizationId === null, organization: rows[0] };
+  return { actor: req.principal!.actor, role: req.principal!.role, operator: req.principal!.organizationId === null,
+    spend_scope: spendScope(req.principal!).kind, organization: rows[0] };
 }));
 
 /** Whitelisted grouping expressions: `group_by` never reaches SQL as text. */
@@ -658,9 +674,10 @@ managementRouter.get('/usage/summary', ...endpoint('spend:read', async (req, org
       WHERE t.organization_id = $1 AND t.created_at >= $2 AND t.created_at < $3
         AND ($4::text IS NULL OR t.provider = $4) AND ($5::text IS NULL OR t.model = $5)
         AND ($6::text IS NULL OR COALESCE(p.slug, t.project_tag) = $6) AND ($7::text IS NULL OR t.actor = $7)
+        AND ${visibleKey('t.virtual_key_id', 9)}
       GROUP BY 1 ORDER BY sum(t.cost_usd) DESC, count(*) DESC, 1 LIMIT $8`,
-    [org, since.toISOString(), until.toISOString(), q('provider'), q('model'), q('project'), q('user'), limitOf(req, 500)]);
-  return { group_by: groupBy ?? 'none', since: since.toISOString(), until: until.toISOString(), rows };
+    [org, since.toISOString(), until.toISOString(), q('provider'), q('model'), q('project'), q('user'), limitOf(req, 500), viewerParam(req)]);
+  return { group_by: groupBy ?? 'none', spend_scope: spendScope(req.principal!).kind, since: since.toISOString(), until: until.toISOString(), rows };
 }));
 
 // ── Request history + cost report (CSV) ──────────────────────────────────────
@@ -677,10 +694,11 @@ managementRouter.get('/requests', ...endpoint('spend:read', async (req, org) => 
         AND ($5::text IS NULL OR actor = $5)
         AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
         AND ($7::text IS NULL OR request_id = $7)
+        AND ${visibleKey('transactions.virtual_key_id', 8)}
       ORDER BY transactions.id DESC LIMIT $3`, [org, cursor, limit, req.query.status ? String(req.query.status) : null,
         req.query.actor ? String(req.query.actor) : null, req.query.since ? String(req.query.since) : null,
-        req.query.request_id ? String(req.query.request_id) : null]);
-  return { data: rows, next_before: rows.length === limit ? rows[rows.length - 1].id : null };
+        req.query.request_id ? String(req.query.request_id) : null, viewerParam(req)]);
+  return { data: rows, spend_scope: spendScope(req.principal!).kind, next_before: rows.length === limit ? rows[rows.length - 1].id : null };
 }));
 
 const csvCell = (v: unknown) => {

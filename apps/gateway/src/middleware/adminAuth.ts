@@ -18,6 +18,7 @@ export type Role = 'owner' | 'admin' | 'finance' | 'developer' | 'viewer';
 
 export type Permission =
   | 'spend:read'
+  | 'spend:read_all'
   | 'budget:write'
   | 'keys:write'
   | 'users:write'
@@ -31,6 +32,8 @@ export type Permission =
 
 export const PERMISSIONS: Record<Permission, Role[]> = {
   'spend:read':       ['owner', 'admin', 'finance', 'developer', 'viewer'],
+  // Organization-wide spend. Without it, spend reads cover only the caller's own keys.
+  'spend:read_all':   ['owner', 'admin', 'finance', 'viewer'],
   'budget:write':     ['owner', 'admin', 'finance'],
   'keys:write':       ['owner', 'admin', 'developer'],
   'users:write':      ['owner', 'admin'],
@@ -134,6 +137,16 @@ export async function adminAuth(req: Request, res: Response, next: NextFunction)
   }
 
   deny(res, 401, 'Authentication required: send X-Admin-Secret or a Bearer token.');
+}
+
+/**
+ * Whose spend a principal may read. Roles with `spend:read_all` (and operators) see the whole
+ * organization; everyone else sees only usage booked to virtual keys they own or created.
+ */
+export type SpendScope = { kind: 'organization' } | { kind: 'self'; userPublicId: string | null };
+
+export function spendScope(p: Principal): SpendScope {
+  return can(p.role, 'spend:read_all') ? { kind: 'organization' } : { kind: 'self', userPublicId: p.userPublicId ?? null };
 }
 
 export function requirePermission(permission: Permission) {
